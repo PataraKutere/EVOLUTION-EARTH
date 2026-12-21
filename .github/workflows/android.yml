@@ -1,0 +1,77 @@
+name: Godot Android validation
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GODOT_VERSION: "4.8"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: SDK (runner preinstalled command-line tools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; fi
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "platforms;android-35" "build-tools;35.0.0"
+      - name: Godot and matching export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl -fL --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install -m 755 "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          curl -fL --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o /tmp/templates.zip
+          unzip -q /tmp/templates.zip -d /tmp/godot-templates
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          godot --version
+          mkdir -p "$HOME/.config/godot" "$HOME/.android" build
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
+      - name: Import and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --editor --import --quit 2>&1 | tee build/import.log
+          XDG_DATA_HOME="$(mktemp -d)" godot --headless --script tests/smoke.gd 2>&1 | tee build/test.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|FAIL:' build/import.log build/test.log
+      - name: Render visual smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME="$(mktemp -d)" xvfb-run -a godot --rendering-method gl_compatibility --resolution 1280x720 --script tests/render.gd 2>&1 | tee build/render.log
+          ! grep -E 'SCRIPT ERROR|Shader compilation failed|Parse Error' build/render.log
+      - name: Export Android APK
+        run: godot --headless --export-debug "Android APK" build/EVOLUTION-EARTH-0.1.0.apk
+      - name: Export Android AAB (debug, not for Play submission)
+        run: godot --headless --install-android-build-template --export-debug "Android AAB" build/EVOLUTION-EARTH-0.1.0.aab
+      - name: Check artifacts
+        run: |
+          test -s build/EVOLUTION-EARTH-0.1.0.apk
+          test -s build/EVOLUTION-EARTH-0.1.0.aab
+          unzip -tq build/EVOLUTION-EARTH-0.1.0.apk
+          unzip -tq build/EVOLUTION-EARTH-0.1.0.aab
+          sha256sum build/*.apk build/*.aab > build/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evolution-earth-android
+          path: build/
+          if-no-files-found: error
+          retention-days: 7
