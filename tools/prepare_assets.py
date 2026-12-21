@@ -18,8 +18,10 @@ def get(entry):
     temp.replace(path)
 with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool: list(pool.map(get,MAN))
 import shutil
+for old in ["human.glb","rock.glb","fern.glb"]:
+    (DEST/old).unlink(missing_ok=True)
 for file in (CACHE/'ground').glob('*.jpg'):
     shutil.copy2(file,DEST/('ground_'+file.name))
-subprocess.run(['blender','-b','-t','2','--python',str(ROOT/'tools'/'build_human.py'),'--',str(DEST),str(CACHE)],check=True)
+subprocess.run(['blender','-b','-t','2','--python-exit-code','1','--python',str(ROOT/'tools'/'build_human.py'),'--',str(DEST),str(CACHE)],check=True)
 for f in ['human.glb','rock.glb','fern.glb']:
     if not (DEST/f).is_file(): raise RuntimeError('Missing generated model: '+f)

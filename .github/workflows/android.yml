@@ -46,8 +46,13 @@ jobs:
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
       - name: Prepare CC0 game assets
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y blender
+          set -euo pipefail
+          curl -fL --retry 3 https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz -o /tmp/blender-4.3.2-linux-x64.tar.xz
+          echo "4da1c956673c0485e63054e563ee69198cc8f80d8157dd7592dffc8a6a5592e6  /tmp/blender-4.3.2-linux-x64.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/blender-4.3.2-linux-x64.tar.xz -C /tmp
+          export PATH="/tmp/blender-4.3.2-linux-x64:$PATH"
+          blender --version
+          blender -b --python-exit-code 1 --python-expr "import numpy; print(numpy.__version__)"
           python3 tools/prepare_assets.py
       - name: Import and test
         shell: bash
