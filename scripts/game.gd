@@ -40,6 +40,8 @@ var timing:=0.
 var timing_bar:ProgressBar
 var timing_title:Label
 var knife_quality:=0
+var stone_work:SubViewportContainer
+const StoneWork=preload("res://scripts/stone_work.gd")
 var skill_mode:=""
 var fire_save:=false
 var quality:=1
@@ -334,8 +336,9 @@ func begin_craft(k:String)->void:
  if k=="blade":
   knife_hits=0;knife_quality=0;timing=0.;show_panel("TAŞ YONTMA","knap")
   timing_title=text_label(contents,"Taşın hassas noktasına vur: 0 / 4",20)
+  stone_work=StoneWork.new();contents.add_child(stone_work);stone_work.setup(land.scanned_rock if land.scanned_rock!=null else land.rock_mesh())
   timing_bar=ProgressBar.new();timing_bar.custom_minimum_size=Vector2(520,30);timing_bar.show_percentage=false;contents.add_child(timing_bar)
-  text_label(contents,"Gösterge %40–65 aralığındayken vur.",18);btn(contents,"VUR",knap_hit);btn(contents,"Vazgeç",open_craft)
+  text_label(contents,"Taşı sürükleyerek incele. %40–65 aralığında vur.",16);var choices=HBoxContainer.new();contents.add_child(choices);btn(choices,"VUR",knap_hit);btn(choices,"Vazgeç",open_craft)
   return
  if Progress.craft(data,k):
   if k in ["fire","shelter"]:data.flags[k]=true;sync_camp()
@@ -343,7 +346,9 @@ func begin_craft(k:String)->void:
 func knap_hit()->void:
  if state!="knap":return
  knife_hits+=1
- if timing>=.40 and timing<=.65:knife_quality+=1
+ var success=timing>=.40 and timing<=.65
+ if is_instance_valid(stone_work):stone_work.strike(success)
+ if success:knife_quality+=1
  if knife_hits>=4:
   if knife_quality>=2 and Progress.craft(data,"blade"):message("Taş bıçak hazır! El becerisi +3")
   else:message("Yontma başarısız • tekrar dene")

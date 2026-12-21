@@ -15,6 +15,10 @@ var sun:DirectionalLight3D
 var env:Environment
 var foliage_batches:Array[MultiMeshInstance3D]=[]
 var tree_batch_count:=0
+var scan_batches:Array[MultiMeshInstance3D]=[]
+var scanned_rock:Mesh
+var scanned_fern:Mesh
+var textured_ground:=false
 
 func river_x(z:float)->float: return 10.+7.*sin(z*.042)
 func river_dist(x:float,z:float)->float: return abs(x-river_x(z))
@@ -27,12 +31,30 @@ func surface(x:float,z:float)->Vector3:return Vector3(x,height(x,z),z)
 func _ready()->void:
  noise.seed=12417;noise.frequency=.032;noise.fractal_octaves=4
  rng.seed=12417
+ scanned_rock=load_scan("rock")
+ scanned_fern=load_scan("fern")
  setup_sky()
  terrain()
  river()
  forest()
  camp()
  cave_landmark()
+func load_scan(kind:String)->Mesh:
+ var path="res://assets/generated/"+kind+".glb"
+ if not ResourceLoader.exists(path):return null
+ var scene=(load(path) as PackedScene).instantiate()
+ var nodes=scene.find_children("*","MeshInstance3D",true,false)
+ var mesh:Mesh=null
+ if not nodes.is_empty():mesh=nodes[0].mesh
+ elif scene is MeshInstance3D:mesh=scene.mesh
+ scene.free()
+ return mesh
+func scan_rock(parent:Node3D,p:Vector3,size:float,angle:float)->MeshInstance3D:
+ var obj=MeshInstance3D.new();obj.mesh=scanned_rock;parent.add_child(obj)
+ var box=scanned_rock.get_aabb();var scale_factor=size/maxf(box.size.x,box.size.z)
+ obj.scale=Vector3.ONE*scale_factor;obj.rotation.y=angle
+ obj.position=p-Vector3(0,box.position.y*scale_factor,0)
+ return obj
 func cave_landmark()->void:
  var p=surface(-26,-25)
  for i in range(7):
@@ -66,7 +88,12 @@ func terrain()->void:
    for p in [a,b,c,b,d,c]:st.add_vertex(p)
  st.index();st.generate_normals()
  var o=MeshInstance3D.new();o.mesh=st.commit()
- var m=ShaderMaterial.new();m.shader=Ground;o.material_override=m;add_child(o)
+ var m=ShaderMaterial.new();m.shader=Ground
+ for key in ["Diffuse","nor_gl","Rough"]:
+  var path="res://assets/generated/ground_"+key+".jpg"
+  if ResourceLoader.exists(path):m.set_shader_parameter({"Diffuse":"ground_albedo","nor_gl":"ground_normal","Rough":"ground_roughness"}[key],load(path))
+ textured_ground=ResourceLoader.exists("res://assets/generated/ground_Diffuse.jpg")
+ m.set_shader_parameter("use_texture",textured_ground);o.material_override=m;add_child(o)
 func river()->void:
  var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
  for z in range(-SIZE,SIZE,2):
@@ -176,7 +203,20 @@ func forest()->void:
  for i in 65:
   var x=rng.randf_range(-48,48);var z=rng.randf_range(-48,48)
   if river_dist(x,z)<4:continue
-  var p=surface(x,z);var o=mesh_obj(rock_mesh(),p+Vector3.UP*.18,Color("77786e"));o.scale=Vector3.ONE*rng.randf_range(.35,1.1);o.rotation.y=rng.randf_range(0,TAU)
+  var p=surface(x,z);var sc=rng.randf_range(.65,2.0);var ang=rng.randf_range(0,TAU)
+  if scanned_rock!=null:scan_rock(self,p,sc,ang)
+  else:
+   var o=mesh_obj(rock_mesh(),p+Vector3.UP*.18,Color("77786e"));o.scale=Vector3.ONE*sc*.5;o.rotation.y=ang
+ if scanned_fern!=null:
+  var ferns:Array[Transform3D]=[]
+  for i in 160:
+   var x=rng.randf_range(-40,40);var z=rng.randf_range(-40,40)
+   if river_dist(x,z)<5.:continue
+   var sc=rng.randf_range(.65,1.45)
+   ferns.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*sc),surface(x,z)))
+  var fern_batch=batch(scanned_fern,ferns,Color.WHITE,true)
+  fern_batch.material_override=null;fern_batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  scan_batches.append(fern_batch)
  # Deterministic resources around the first camp, plus farther exploration.
  for i in 48:
   var a=TAU*i/48.;var r=4.+(i%8)*2.2;var x=-6.+cos(a)*r;var z=6.+sin(a)*r
@@ -195,6 +235,7 @@ func batch(mesh:Mesh,trans:Array[Transform3D],c:Color,double_sided:=false)->Mult
  n.material_override=m;add_child(n);return n
 func set_quality(level:int)->void:
  sun.shadow_enabled=level>0
+ for b in scan_batches:b.multimesh.visible_instance_count=int(b.multimesh.instance_count*(.45 if level==0 else .78 if level==1 else 1.))
  sun.directional_shadow_max_distance=32. if level==1 else 55.
  for b in foliage_batches:
   if b==foliage_batches.back():
@@ -206,7 +247,9 @@ func resource(kind:String,p:Vector3)->void:
  match kind:
   "stone":
    for i in 3:
-    var o=mesh_obj(rock_mesh(),Vector3(i*.22-.2,.13,i*.16-.16),Color("9a9b8b"),n);o.scale=Vector3.ONE*(.22+i*.065)
+    if scanned_rock!=null:scan_rock(n,Vector3(i*.24-.24,0,i*.17-.17),.33+i*.09,i*1.7)
+    else:
+     var o=mesh_obj(rock_mesh(),Vector3(i*.22-.2,.13,i*.16-.16),Color("9a9b8b"),n);o.scale=Vector3.ONE*(.22+i*.065)
   "wood":
    branch(n,Vector3(-.6,.1,-.15),Vector3(.5,.15,.16),.09,Color("876143"))
    branch(n,Vector3(.05,.12,-.45),Vector3(.27,.13,.4),.055,Color("a1774b"))

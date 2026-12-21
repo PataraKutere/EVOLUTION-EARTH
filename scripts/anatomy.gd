@@ -11,6 +11,11 @@ var head:Node3D
 var braid:Node3D
 var tool:Node3D
 var current_tool:=""
+var imported_model:Node3D
+var animator:AnimationPlayer
+var skeleton:Skeleton3D
+var current_animation:=""
+var using_imported:=false
 static func mat(c:Color)->Material:
  if not mats.has(c):
   var m=ShaderMaterial.new();m.shader=preload("res://shaders/organic.gdshader");m.set_shader_parameter("base_color",c);m.set_shader_parameter("detail_strength",.28 if c.r<c.g*1.4 else .14);mats[c]=m
@@ -37,6 +42,30 @@ func detail(parent:Node3D,p:Vector3,s:Vector3,c:Color)->MeshInstance3D:
   var m=SphereMesh.new();m.radial_segments=20;m.rings=12;meshes["detail"]=m
  var obj=MeshInstance3D.new();obj.mesh=meshes["detail"];obj.material_override=mat(c);parent.add_child(obj);obj.position=p;obj.scale=s;return obj
 func build(skin:=Color("ad7754"),hide:=Color("594735"))->void:
+ var path="res://assets/generated/human.glb"
+ if ResourceLoader.exists(path):
+  var pack=load(path) as PackedScene
+  imported_model=pack.instantiate() as Node3D
+  add_child(imported_model);imported_model.rotation.y=PI
+  var sk=imported_model.find_children("*","Skeleton3D",true,false)
+  var ap=imported_model.find_children("*","AnimationPlayer",true,false)
+  if not sk.is_empty() and not ap.is_empty():
+   skeleton=sk[0] as Skeleton3D;animator=ap[0] as AnimationPlayer
+   using_imported=true
+   for mesh_node in imported_model.find_children("*","MeshInstance3D",true,false):
+    for i in mesh_node.mesh.get_surface_count():
+     var source=mesh_node.mesh.surface_get_material(i)
+     if source is StandardMaterial3D and "hide" in source.resource_name.to_lower():
+      var variation=source.duplicate() as StandardMaterial3D
+      variation.albedo_color=hide.darkened(.12)
+      mesh_node.set_surface_override_material(i,variation)
+   for animation in animator.get_animation_list():
+    if animation!="RESET":animator.get_animation(animation).loop_mode=Animation.LOOP_LINEAR
+   var mount=BoneAttachment3D.new();mount.bone_name="wrist.R";skeleton.add_child(mount)
+   tool=pivot(mount,Vector3(0,.045,0));tool.rotation.z=PI/2.
+   animate(.01,0.,false)
+   return
+  imported_model.queue_free()
  torso=pivot(self,Vector3.ZERO)
  segment(torso,[[.88,.14,.09],[.99,.17,.12],[1.13,.16,.11],[1.31,.23,.13],[1.43,.23,.10],[1.48,.13,.08],[1.50,.07,.065]],skin)
  # Hide garment, layered seams and cord belt.
@@ -93,6 +122,12 @@ func equip(kind:String)->void:
 func animate(delta:float,speed:float,working:bool)->void:
  phase+=delta*(2.4+speed*2.2)
  motion=lerpf(motion,clampf(speed/4.5,0,1),minf(1.,delta*9.))
+ if using_imported:
+  var desired="Work" if working else ("Run" if speed>4.2 else ("Walk" if speed>.15 else "Idle"))
+  if current_animation!=desired and animator.has_animation(desired):
+   current_animation=desired;animator.play(desired,.20)
+  animator.speed_scale=clampf(speed/3.15,.65,1.35) if desired=="Walk" else 1.
+  return
  var stride=motion*.78
  skill_motion=move_toward(skill_motion,1.0 if working else 0.0,delta*5.)
  for i in [0,4]:

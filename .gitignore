@@ -5,3 +5,6 @@ build/
 *.aab
 *.jks
 *.keystore
+
+.asset-cache/
+assets/generated/

@@ -44,6 +44,11 @@ jobs:
           mkdir -p "$HOME/.config/godot" "$HOME/.android" build
           keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
+      - name: Prepare CC0 game assets
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender
+          python3 tools/prepare_assets.py
       - name: Import and test
         shell: bash
         run: |
@@ -58,15 +63,15 @@ jobs:
           XDG_DATA_HOME="$(mktemp -d)" xvfb-run -a godot --rendering-method gl_compatibility --resolution 1280x720 --script tests/render.gd 2>&1 | tee build/render.log
           ! grep -E 'SCRIPT ERROR|Shader compilation failed|Parse Error' build/render.log
       - name: Export Android APK
-        run: godot --headless --export-debug "Android APK" build/EVOLUTION-EARTH-0.2.0.apk
+        run: godot --headless --export-debug "Android APK" build/EVOLUTION-EARTH-0.3.0.apk
       - name: Export Android AAB (debug, not for Play submission)
-        run: godot --headless --install-android-build-template --export-debug "Android AAB" build/EVOLUTION-EARTH-0.2.0.aab
+        run: godot --headless --install-android-build-template --export-debug "Android AAB" build/EVOLUTION-EARTH-0.3.0.aab
       - name: Check artifacts
         run: |
-          test -s build/EVOLUTION-EARTH-0.2.0.apk
-          test -s build/EVOLUTION-EARTH-0.2.0.aab
-          unzip -tq build/EVOLUTION-EARTH-0.2.0.apk
-          unzip -tq build/EVOLUTION-EARTH-0.2.0.aab
+          test -s build/EVOLUTION-EARTH-0.3.0.apk
+          test -s build/EVOLUTION-EARTH-0.3.0.aab
+          unzip -tq build/EVOLUTION-EARTH-0.3.0.apk
+          unzip -tq build/EVOLUTION-EARTH-0.3.0.aab
           sha256sum build/*.apk build/*.aab > build/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: always()
