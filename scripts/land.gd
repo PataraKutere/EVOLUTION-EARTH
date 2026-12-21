@@ -19,6 +19,16 @@ var scan_batches:Array[MultiMeshInstance3D]=[]
 var scanned_rock:Mesh
 var scanned_fern:Mesh
 var textured_ground:=false
+var pine_mesh:Mesh
+var pine_lod:Mesh
+var grass_scan:Mesh
+var lod_cells:Array[Dictionary]=[]
+var lod_quality:=1
+var active_instances:=0
+var total_instances:=0
+var last_lod_position:=Vector3(9999,9999,9999)
+var tree_spatial:Dictionary={}
+var visible_resources:=0
 
 func river_x(z:float)->float: return 10.+7.*sin(z*.042)
 func river_dist(x:float,z:float)->float: return abs(x-river_x(z))
@@ -33,12 +43,17 @@ func _ready()->void:
  rng.seed=12417
  scanned_rock=load_scan("rock")
  scanned_fern=load_scan("fern")
+ pine_mesh=load_scan("pine");pine_lod=load_scan("pine_lod");grass_scan=load_scan("grass")
+ if grass_scan!=null:prepare_cutout(grass_scan)
+ if pine_mesh!=null:prepare_cutout(pine_mesh)
+ if pine_lod!=null:prepare_cutout(pine_lod)
  setup_sky()
  terrain()
  river()
  forest()
  camp()
  cave_landmark()
+ update_lod(surface(-6,6),true)
 func load_scan(kind:String)->Mesh:
  var path="res://assets/generated/"+kind+".glb"
  if not ResourceLoader.exists(path):return null
@@ -49,6 +64,12 @@ func load_scan(kind:String)->Mesh:
  elif scene is MeshInstance3D:mesh=scene.mesh
  scene.free()
  return mesh
+func prepare_cutout(mesh:Mesh)->void:
+ for i in mesh.get_surface_count():
+  var mat=mesh.surface_get_material(i)
+  if mat is StandardMaterial3D and mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+   mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR;mat.alpha_scissor_threshold=.35
+   mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 func scan_rock(parent:Node3D,p:Vector3,size:float,angle:float)->MeshInstance3D:
  var obj=MeshInstance3D.new();obj.mesh=scanned_rock;parent.add_child(obj)
  var box=scanned_rock.get_aabb();var scale_factor=size/maxf(box.size.x,box.size.z)
@@ -131,17 +152,19 @@ func branch_geometry(st:SurfaceTool,a:Vector3,b:Vector3,r1:float,r2:float)->void
   var q=basis*Vector3(cos(TAU*i/9.),0,sin(TAU*i/9.))
   var r=basis*Vector3(cos(TAU*(i+1)/9.),0,sin(TAU*(i+1)/9.))
   for v in [a+q*r1,a+r*r1,b+q*r2,a+r*r1,b+r*r2,b+q*r2]:st.add_vertex(v)
-func foliage_geometry(st:SurfaceTool,center:Vector3,scale:Vector3,rr:RandomNumberGenerator)->void:
- for j in 20:
-  var a=rr.randf_range(0,TAU)
-  var r=sqrt(rr.randf()) 
+func foliage_geometry(st:SurfaceTool,center:Vector3,scale:Vector3,rr:RandomNumberGenerator,count:=16)->void:
+ for j in count:
+  var a=rr.randf_range(0,TAU);var r=sqrt(rr.randf())
   var p=center+Vector3(cos(a)*scale.x*r,rr.randf_range(-scale.y,scale.y),sin(a)*scale.z*r)
-  var side=Vector3(cos(a),rr.randf_range(-.28,.28),sin(a))*.34
-  var up=Vector3(rr.randf_range(-.15,.15),rr.randf_range(.22,.43),rr.randf_range(-.15,.15))
-  var col=Color("415938").lerp(Color("819052"),rr.randf_range(0.,.76))
-  for v in [p-side,p+up,p+side,p-side,p+side,p-up]:
-   st.set_color(col);st.add_vertex(v)
-func tree_variant(seed_value:int,pine:bool)->Array:
+  var side=Vector3(cos(a),rr.randf_range(-.20,.20),sin(a))*.40
+  var up=Vector3(rr.randf_range(-.18,.18),rr.randf_range(.32,.48),rr.randf_range(-.18,.18))
+  var col=Color("55764a").lerp(Color("a3b56f"),rr.randf())
+  var vertices=[p-side-up,p+side-up,p+side+up,p-side+up]
+  # Leaf cluster region from the CC0 Tree Small 02 diffuse atlas.
+  var coords=[Vector2(.49,.02),Vector2(.84,.02),Vector2(.84,.65),Vector2(.49,.65)]
+  for k in [0,1,2,0,2,3]:
+   st.set_color(col);st.set_uv(coords[k]);st.add_vertex(vertices[k])
+func tree_variant(seed_value:int,pine:bool,detail_count:=16)->Array:
  var rr=RandomNumberGenerator.new();rr.seed=seed_value
  var wood=SurfaceTool.new();wood.begin(Mesh.PRIMITIVE_TRIANGLES)
  var leaf=SurfaceTool.new();leaf.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -159,64 +182,106 @@ func tree_variant(seed_value:int,pine:bool)->Array:
   branch_geometry(wood,origin,tip,.08,.017)
   for k in 3:
    var at=origin.lerp(tip,.4+.3*k)
-   foliage_geometry(leaf,at,Vector3(.65,.40,.65) if pine else Vector3(.7,.55,.7),rr)
-  if not pine:foliage_geometry(leaf,tip+Vector3.UP*.3,Vector3(.85,.6,.85),rr)
- foliage_geometry(leaf,Vector3(0,h-.15,0)+bend,Vector3(.6,.7,.6),rr)
+   foliage_geometry(leaf,at,Vector3(.65,.40,.65) if pine else Vector3(.7,.55,.7),rr,detail_count)
+  if not pine:foliage_geometry(leaf,tip+Vector3.UP*.3,Vector3(.85,.6,.85),rr,detail_count)
+ foliage_geometry(leaf,Vector3(0,h-.15,0)+bend,Vector3(.6,.7,.6),rr,detail_count)
  wood.index();wood.generate_normals();leaf.generate_normals()
  return [wood.commit(),leaf.commit()]
+func chunk_key(p:Vector3)->Vector2i:return Vector2i(floori(p.x/24.),floori(p.z/24.))
+func add_transform(groups:Dictionary,t:Transform3D)->void:
+ var key=chunk_key(t.origin)
+ if not groups.has(key):groups[key]=[]
+ groups[key].append(t)
+func chunk_batch(mesh:Mesh,trans:Array,center:Vector3,override:Material=null)->MultiMeshInstance3D:
+ var mm=MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.mesh=mesh;mm.instance_count=trans.size()
+ for i in trans.size():
+  var t:Transform3D=trans[i];t.origin-=center;mm.set_instance_transform(i,t)
+ var instance=MultiMeshInstance3D.new();instance.multimesh=mm;instance.material_override=override
+ add_child(instance);instance.position=center
+ instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ return instance
+func register_cells(near_mesh:Mesh,far_mesh:Mesh,groups:Dictionary,kind:String,override:Material=null)->void:
+ for key in groups:
+  var center=Vector3((key.x+.5)*24.,0,(key.y+.5)*24.)
+  var near_node=chunk_batch(near_mesh,groups[key],center,override)
+  var far_node:MultiMeshInstance3D=null
+  if far_mesh!=null:far_node=chunk_batch(far_mesh,groups[key],center,override);far_node.hide()
+  lod_cells.append({"center":center,"near":near_node,"far":far_node,"kind":kind,"count":groups[key].size()})
+  total_instances+=groups[key].size()
+  if kind=="tree" or kind=="leaf":tree_batch_count+=1
+  if kind=="grass":foliage_batches.append(near_node)
+  if kind=="fern":scan_batches.append(near_node)
+func build_tree_index()->void:
+ tree_spatial.clear()
+ for p in blockers:
+  var key=Vector2i(floori(p.x/4.),floori(p.z/4.))
+  if not tree_spatial.has(key):tree_spatial[key]=[]
+  tree_spatial[key].append(p)
+func tree_blocked(point:Vector3,radius:float,height_limit:=6.)->bool:
+ var key=Vector2i(floori(point.x/4.),floori(point.z/4.))
+ for x in range(-1,2):
+  for z in range(-1,2):
+   for tree in tree_spatial.get(key+Vector2i(x,z),[]):
+    if absf(point.y-tree.y)<height_limit and Vector2(tree.x-point.x,tree.z-point.z).length_squared()<radius*radius:return true
+ return false
+func update_lod(p:Vector3,force:=false)->void:
+ if not force and p.distance_squared_to(last_lod_position)<4.:return
+ last_lod_position=p;active_instances=0;visible_resources=0
+ for cell in lod_cells:
+  var distance=Vector2(p.x-cell.center.x,p.z-cell.center.z).length()
+  var kind:String=cell.kind
+  var max_distance=91. if kind in ["tree","leaf"] else (27. if kind=="grass" else 46.)
+  var near_distance=17. if kind in ["tree","leaf"] else max_distance
+  # Chunk center distance plus the cell radius keeps nearby geometry from popping.
+  if lod_quality==0:near_distance-=8.;max_distance-=12.
+  elif lod_quality==2:near_distance+=7.;max_distance+=10.
+  var near_visible=distance<near_distance+13.
+  var far_visible=not near_visible and distance<max_distance+13. and cell.far!=null
+  cell.near.visible=near_visible
+  cell.near.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind in ["tree","leaf"] and lod_quality>0 and distance<23. else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  if cell.far!=null:cell.far.visible=far_visible
+  if near_visible or far_visible:active_instances+=int(cell.count)
+  if kind in ["grass","fern"]:
+   cell.near.multimesh.visible_instance_count=int(cell.count*(.60 if lod_quality==0 else 1.))
+ for r in resources:
+  r.node.visible=r.cooldown<=0. and p.distance_squared_to(r.node.position)<2304.
+  if r.node.visible:visible_resources+=1
 func forest()->void:
- var woods:Array=[];var leaves:Array=[]
- for i in 4:
-  var pair=tree_variant(615+i*29,i<2);woods.append(pair[0]);leaves.append(pair[1])
- var groups:Array=[[],[],[],[]]
+ var groups:Array=[{},{}];var broad=tree_variant(615,false,18);var broad_far=tree_variant(615,false,5);broad_far[0]=broad[0]
+ var bark=ShaderMaterial.new();bark.shader=preload("res://shaders/bark.gdshader");bark.set_shader_parameter("bark_atlas",load("res://assets/generated/bark_atlas.jpg"))
+ var leaves=ShaderMaterial.new();leaves.shader=preload("res://shaders/leaves.gdshader");leaves.set_shader_parameter("leaf_atlas",load("res://assets/generated/leaf_atlas.jpg"))
  for i in 320:
   var x=rng.randf_range(-65,65);var z=rng.randf_range(-65,65)
-  if river_dist(x,z)<7.5 or Vector2(x+6,z-6).length()<9:continue
-  var p=surface(x,z);var h=rng.randf_range(.75,1.45);var rot=rng.randf_range(0,TAU)
+  if river_dist(x,z)<7.0 or Vector2(x+6,z-6).length()<7:continue
+  var p=surface(x,z);var h=rng.randf_range(.78,1.48);var rot=rng.randf_range(0,TAU)
   blockers.append(p)
-  groups[i%4].append(Transform3D(Basis(Vector3.UP,rot).scaled(Vector3(h,h,h)),p))
- for i in 4:
-  var transforms:Array[Transform3D]=[];transforms.assign(groups[i])
-  var trunks=batch(woods[i],transforms,Color("58442b"))
-  var bark=ShaderMaterial.new();bark.shader=preload("res://shaders/bark.gdshader");trunks.material_override=bark
-  var canopy=batch(leaves[i],transforms,Color("415938"),true)
-  var lm=ShaderMaterial.new();lm.shader=preload("res://shaders/leaves.gdshader");canopy.material_override=lm
-  foliage_batches.append(canopy);tree_batch_count+=2
- # Grass and rocks use instance batches, independent from gatherable resources.
- var grass_mesh=SurfaceTool.new();grass_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
- for i in 5:
-  var a=TAU*i/5.;var side=Vector3(cos(a),0,sin(a))*.045
-  var base=Vector3(sin(a)*.12,-.22,cos(a)*.12)
-  var top=base+Vector3(sin(a)*.11,.45+float(i%3)*.08,cos(a)*.11)
-  for v in [base-side,base+side,top]:grass_mesh.add_vertex(v)
- grass_mesh.generate_normals()
- var blades=grass_mesh.commit()
- var grass:Array[Transform3D]=[]
- for i in 4500:
-  var x=rng.randf_range(-52,52);var z=rng.randf_range(-52,52)
+  add_transform(groups[i%2],Transform3D(Basis(Vector3.UP,rot).scaled(Vector3(h,h,h)),p))
+ build_tree_index()
+ if pine_mesh!=null and pine_lod!=null:register_cells(pine_mesh,pine_lod,groups[0],"tree")
+ else:register_cells(broad[0],broad_far[0],groups[0],"tree",bark);register_cells(broad[1],broad_far[1],groups[0],"leaf",leaves)
+ register_cells(broad[0],broad_far[0],groups[1],"tree",bark)
+ register_cells(broad[1],broad_far[1],groups[1],"leaf",leaves)
+ var grass_groups:Dictionary={};var rock_groups:Dictionary={};var fern_groups:Dictionary={}
+ for i in 1800:
+  var x=rng.randf_range(-57,57);var z=rng.randf_range(-57,57)
   if river_dist(x,z)<5:continue
-  var p=surface(x,z);var sc=rng.randf_range(.45,1.3)
-  grass.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(sc,sc,sc)),p+Vector3.UP*.23*sc))
- var grass_batch=batch(blades,grass,Color("59683b"),true)
- grass_batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- foliage_batches.append(grass_batch)
- for i in 65:
-  var x=rng.randf_range(-48,48);var z=rng.randf_range(-48,48)
+  var p=surface(x,z);var sc=rng.randf_range(.55,1.1)
+  add_transform(grass_groups,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*sc),p))
+ if grass_scan!=null:register_cells(grass_scan,null,grass_groups,"grass")
+ for i in 95:
+  var x=rng.randf_range(-55,55);var z=rng.randf_range(-55,55)
   if river_dist(x,z)<4:continue
   var p=surface(x,z);var sc=rng.randf_range(.65,2.0);var ang=rng.randf_range(0,TAU)
-  if scanned_rock!=null:scan_rock(self,p,sc,ang)
-  else:
-   var o=mesh_obj(rock_mesh(),p+Vector3.UP*.18,Color("77786e"));o.scale=Vector3.ONE*sc*.5;o.rotation.y=ang
+  if scanned_rock!=null:
+   var box=scanned_rock.get_aabb();var factor=sc/maxf(box.size.x,box.size.z)
+   add_transform(rock_groups,Transform3D(Basis(Vector3.UP,ang).scaled(Vector3.ONE*factor),p-Vector3.UP*box.position.y*factor))
+ if scanned_rock!=null:register_cells(scanned_rock,null,rock_groups,"rock")
  if scanned_fern!=null:
-  var ferns:Array[Transform3D]=[]
-  for i in 160:
-   var x=rng.randf_range(-40,40);var z=rng.randf_range(-40,40)
+  for i in 140:
+   var x=rng.randf_range(-45,45);var z=rng.randf_range(-45,45)
    if river_dist(x,z)<5.:continue
-   var sc=rng.randf_range(.65,1.45)
-   ferns.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*sc),surface(x,z)))
-  var fern_batch=batch(scanned_fern,ferns,Color.WHITE,true)
-  fern_batch.material_override=null;fern_batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-  scan_batches.append(fern_batch)
+   var sc=rng.randf_range(.70,1.50);add_transform(fern_groups,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*sc),surface(x,z)))
+  register_cells(scanned_fern,null,fern_groups,"fern")
  # Deterministic resources around the first camp, plus farther exploration.
  for i in 48:
   var a=TAU*i/48.;var r=4.+(i%8)*2.2;var x=-6.+cos(a)*r;var z=6.+sin(a)*r
@@ -234,14 +299,10 @@ func batch(mesh:Mesh,trans:Array[Transform3D],c:Color,double_sided:=false)->Mult
  if double_sided:m.cull_mode=BaseMaterial3D.CULL_DISABLED
  n.material_override=m;add_child(n);return n
 func set_quality(level:int)->void:
+ lod_quality=level
  sun.shadow_enabled=level>0
- for b in scan_batches:b.multimesh.visible_instance_count=int(b.multimesh.instance_count*(.45 if level==0 else .78 if level==1 else 1.))
- sun.directional_shadow_max_distance=32. if level==1 else 55.
- for b in foliage_batches:
-  if b==foliage_batches.back():
-   b.multimesh.visible_instance_count=int(b.multimesh.instance_count*(.50 if level==0 else (.78 if level==1 else 1.)))
-  else:
-   b.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if level==0 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+ sun.directional_shadow_max_distance=27. if level==1 else 43.
+ update_lod(last_lod_position if last_lod_position.x<1000 else surface(-6,6),true)
 func resource(kind:String,p:Vector3)->void:
  var n=Node3D.new();add_child(n);n.position=p
  match kind:
@@ -254,8 +315,11 @@ func resource(kind:String,p:Vector3)->void:
    branch(n,Vector3(-.6,.1,-.15),Vector3(.5,.15,.16),.09,Color("876143"))
    branch(n,Vector3(.05,.12,-.45),Vector3(.27,.13,.4),.055,Color("a1774b"))
   "fiber","berries":
-   for i in 5:
-    var a=TAU*i/5.;var o=mesh_obj(rock_mesh(),Vector3(cos(a)*.20,.3,sin(a)*.20),Color("637e37"),n);o.scale=Vector3(.25,.38,.25)
+   if scanned_fern!=null:
+    var plant=MeshInstance3D.new();plant.mesh=scanned_fern;n.add_child(plant);plant.scale=Vector3.ONE*1.45
+    plant.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+   else:
+    var o=mesh_obj(rock_mesh(),Vector3(0,.25,0),Color("637e37"),n);o.scale=Vector3(.3,.35,.3)
    if kind=="berries":
     for i in 6:
      var a=TAU*i/6.;var o=mesh_obj(rock_mesh(),Vector3(cos(a)*.26,.45,sin(a)*.26),Color("a84b36"),n);o.scale=Vector3.ONE*.06
@@ -282,7 +346,7 @@ func update_resources(delta:float)->void:
  for r in resources:
   if r.cooldown>0:
    r.cooldown=maxf(0,r.cooldown-delta)
-   if r.cooldown==0:r.node.show()
+   if r.cooldown==0:r.node.visible=last_lod_position.distance_squared_to(r.node.position)<2304.
 func nearest(p:Vector3,limit:=2.9)->Dictionary:
  var best:Dictionary={};var dist=limit*limit
  for r in resources:

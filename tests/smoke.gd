@@ -15,10 +15,17 @@ func run()->void:
  check(g.player.using_imported and g.player.skeleton.get_bone_count()>=20,"CC0 anatomical humanoid and reduced rig")
  check(g.player.animator.has_animation("Walk") and g.player.animator.has_animation("Run") and g.player.animator.has_animation("Work"),"imported skeletal animations")
  check(g.land.scanned_rock!=null and g.land.scanned_fern!=null and g.land.textured_ground,"CC0 scanned environment assets loaded")
- check(g.land.scan_batches.size()==1,"instanced scanned ferns")
+ check(g.land.scan_batches.size()>1,"spatially instanced scanned ferns")
+ check(g.land.pine_mesh!=null and g.land.pine_lod!=null and g.land.grass_scan!=null,"scanned pine and grass with far LOD")
+ check(g.people[0].low_detail and g.people[0].using_imported,"NPC reduced detail skeleton")
  check(g.camera.current,"third person camera")
  check(g.land.height(10,0)<g.land.height(-6,0),"river valley")
- check(g.land.tree_batch_count==8 and g.land.foliage_batches.size()==5,"four tree variants and instanced foliage")
+ check(g.land.tree_batch_count>8 and g.land.foliage_batches.size()>5,"spatial tree and grass batches")
+ check(g.land.active_instances<g.land.total_instances,"distant cells culled")
+ var far_count=0
+ for cell in g.land.lod_cells:
+  if cell.far!=null and cell.far.visible:far_count+=1
+ check(far_count>0,"far detail switched on")
  var batch=g.land.foliage_batches.back().multimesh
  g.change_setting("quality",0);check(not g.land.sun.shadow_enabled and batch.visible_instance_count<batch.instance_count,"low graphics reduces render workload")
  g.change_setting("quality",2);check(g.land.sun.shadow_enabled and batch.visible_instance_count==batch.instance_count,"high graphics restores foliage and shadows")
@@ -37,7 +44,9 @@ func run()->void:
  P.gain(g.data,"stone",5);g.begin_craft("blade")
  check(g.state=="knap","knapping opens")
  g.timing=.5;g.knap_hit();check(g.stone_work.chips.size()==1 and g.stone_work.last_hit,"3D stone hit creates visible chip")
- for i in 3:g.timing=.5;g.knap_hit()
+ check(g.stone_work.chips[0] is RigidBody3D,"actual rigid body stone chip")
+ check(not g.stone_work.aligned(),"next strike requires new angle")
+ for i in 3:g.stone_work.aim_offset=g.stone_work.target_angle;g.timing=.5;g.knap_hit()
  check(P.count(g.data,"blade")==1,"timed stone knapping produces blade")
  P.gain(g.data,"wood",15);P.gain(g.data,"fiber",8)
  g.begin_craft("axe");check(P.count(g.data,"axe")==1,"axe crafted")

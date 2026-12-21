@@ -68,15 +68,15 @@ jobs:
           XDG_DATA_HOME="$(mktemp -d)" xvfb-run -a godot --rendering-method gl_compatibility --resolution 1280x720 --script tests/render.gd 2>&1 | tee build/render.log
           ! grep -E 'SCRIPT ERROR|Shader compilation failed|Parse Error' build/render.log
       - name: Export Android APK
-        run: godot --headless --export-debug "Android APK" build/EVOLUTION-EARTH-0.3.0.apk
+        run: godot --headless --export-debug "Android APK" build/EVOLUTION-EARTH-0.4.0.apk
       - name: Export Android AAB (debug, not for Play submission)
-        run: godot --headless --install-android-build-template --export-debug "Android AAB" build/EVOLUTION-EARTH-0.3.0.aab
+        run: godot --headless --install-android-build-template --export-debug "Android AAB" build/EVOLUTION-EARTH-0.4.0.aab
       - name: Check artifacts
         run: |
-          test -s build/EVOLUTION-EARTH-0.3.0.apk
-          test -s build/EVOLUTION-EARTH-0.3.0.aab
-          unzip -tq build/EVOLUTION-EARTH-0.3.0.apk
-          unzip -tq build/EVOLUTION-EARTH-0.3.0.aab
+          test -s build/EVOLUTION-EARTH-0.4.0.apk
+          test -s build/EVOLUTION-EARTH-0.4.0.aab
+          unzip -tq build/EVOLUTION-EARTH-0.4.0.apk
+          unzip -tq build/EVOLUTION-EARTH-0.4.0.aab
           sha256sum build/*.apk build/*.aab > build/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: always()

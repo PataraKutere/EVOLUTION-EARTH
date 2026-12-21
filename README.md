@@ -1,4 +1,4 @@
-# Evolution Earth — Stone Age 0.3.0
+# Evolution Earth — Stone Age 0.4.0
 Independent original Godot 4 native Android single-player game. Landscape format, offline.
 Explore a handcrafted procedural valley, gather stone, wood, fibre and food, shape stone with a timing mechanic, craft tools and construct a camp. Survival needs, day/night, weather fog changes, simple villagers and wildlife, fishing, hunting, and skill XP are implemented. Save and resume locally.
 
@@ -20,3 +20,6 @@ Four original branched tree variants with instanced foliage and animated leaves;
 
 ## 0.3.0
 Anatomical 1.78m humanoid, 20-bone reduced MakeHuman skeleton, original four animation clips and clothing material. Photo-scanned decimated rock and fern assets, terrain PBR maps, and rotatable stone workbench. Offline runtime; asset generation only at development/build time. Some procedural vegetation and wildlife remain.
+
+## 0.4.0
+CC0 pine and grass models with simplified mesh LOD; textured broadleaf cards; spatial 24m MultiMesh cells, near/far switching and resource culling, indexed tree collisions, reduced NPC meshes and throttled animation. New shoulder camera, compact HUD, river shading, simpler terrain fragment work, actual rigid-body stone fragments and angle-based knapping. FPS improvement must be measured on the phone; 120 FPS remains a selectable cap.

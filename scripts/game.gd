@@ -11,7 +11,7 @@ var people:Array[Node3D]=[]
 var animals:Array[Dictionary]=[]
 var rng=RandomNumberGenerator.new()
 var yaw:=0.0
-var pitch:=-.32
+var pitch:=-.09
 var move_vector:=Vector2.ZERO
 var move_touch:=-1
 var look_touch:=-1
@@ -45,15 +45,17 @@ const StoneWork=preload("res://scripts/stone_work.gd")
 var skill_mode:=""
 var fire_save:=false
 var quality:=1
-var fps_limit:=60
+var fps_limit:=120
 var sprint:=false
-var camera_distance:=4.1
+var camera_distance:=3.15
 var fps_label:Label
 var settings_path:="user://graphics.cfg"
 var camera_focus:=Vector3.ZERO
 var camera_scan_clock:=0.
 var camera_obstruction:=1.0
 var camera_ready:=false
+var camera_motion:=0.0
+var performance_label:Label
 
 func _ready()->void:
  rng.seed=7813
@@ -62,10 +64,10 @@ func _ready()->void:
  player=Human.new();add_child(player);player.build()
  var p=data.pos
  player.position=land.surface(clampf(float(p[0]),-65,65),clampf(float(p[2]),-65,65))
- camera=Camera3D.new();add_child(camera);camera.current=true;camera.fov=72;camera.far=180
- camera.position=player.position+Vector3(0,2.4,4.1);camera.look_at(player.position+Vector3.UP*1.27)
+ camera=Camera3D.new();add_child(camera);camera.current=true;camera.fov=64;camera.far=115
+ camera.position=player.position+Vector3(.28,2.0,3.15);camera.look_at(player.position+Vector3.UP*1.27)
  for i in 4:
-  var n=Human.new();add_child(n);n.build(Color("a77c60").lightened(i*.06),Color("554733").lightened(i*.06));n.position=land.surface(-9+i*2.1,10+i*.7);people.append(n)
+  var n=Human.new();add_child(n);n.build(Color("a77c60").lightened(i*.06),Color("554733").lightened(i*.06),true);n.position=land.surface(-9+i*2.1,10+i*.7);people.append(n)
  for i in 5:
   var a=Node3D.new();add_child(a);a.position=land.surface(-20+i*4,-12-i*2);deer(a);animals.append({"node":a,"hp":2,"respawn":0.,"phase":i*1.1})
  make_ui()
@@ -89,7 +91,7 @@ func text_label(parent:Control,caption:String,sz:int)->Label:
 func styled(c:Color,edge:Color,r:=9)->StyleBoxFlat:
  var s=StyleBoxFlat.new();s.bg_color=c;s.border_color=edge;s.set_border_width_all(1);s.set_corner_radius_all(r);s.content_margin_left=14;s.content_margin_right=14;s.content_margin_top=8;s.content_margin_bottom=8;return s
 func btn(parent:Control,caption:String,cb:Callable)->Button:
- var b=Button.new();b.text=caption;b.custom_minimum_size=Vector2(142,47);b.add_theme_font_size_override("font_size",18);b.add_theme_stylebox_override("normal",styled(Color("253327e8"),Color("91a07b")));b.add_theme_stylebox_override("pressed",styled(Color("52613f"),Color("e0cf9b")));parent.add_child(b);b.pressed.connect(cb);return b
+ var b=Button.new();b.text=caption;b.custom_minimum_size=Vector2(120,48);b.add_theme_font_size_override("font_size",16);b.add_theme_stylebox_override("normal",styled(Color("253327e8"),Color("91a07b")));b.add_theme_stylebox_override("pressed",styled(Color("52613f"),Color("e0cf9b")));parent.add_child(b);b.pressed.connect(cb);return b
 func dock(c:Control,anchor:Vector2,offset:Vector2)->void:
  c.anchor_left=anchor.x;c.anchor_right=anchor.x;c.anchor_top=anchor.y;c.anchor_bottom=anchor.y;c.position=offset
 func make_ui()->void:
@@ -97,20 +99,24 @@ func make_ui()->void:
  ui=Control.new();layer.add_child(ui);ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);ui.mouse_filter=Control.MOUSE_FILTER_IGNORE
  var left=PanelContainer.new();ui.add_child(left);left.position=Vector2(22,20);left.add_theme_stylebox_override("panel",styled(Color("17261cdb"),Color("727d5b")))
  var v=VBoxContainer.new();left.add_child(v)
- text_label(v,"TAŞ DEVRİ  /  İLK İNSANLAR",18)
+ text_label(v,"TAŞ DEVRİ",19)
  stats=text_label(v,"",16)
  for key in ["health","hunger","thirst","energy"]:
   var r=HBoxContainer.new();v.add_child(r);var label=text_label(r,{"health":"Can","hunger":"Açlık","thirst":"Su","energy":"Güç"}[key],15);label.custom_minimum_size.x=62
-  var b=ProgressBar.new();b.custom_minimum_size=Vector2(165,9);b.show_percentage=false;b.size_flags_vertical=Control.SIZE_SHRINK_CENTER;b.modulate={"health":Color("ce8265"),"hunger":Color("d1bd74"),"thirst":Color("79bdc9"),"energy":Color("acbe72")}[key];r.add_child(b);bars[key]=b
- objective=text_label(ui,"",20);objective.position=Vector2(22,205)
+  var b=ProgressBar.new();b.custom_minimum_size=Vector2(112,10);b.show_percentage=false;b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+  var bg=StyleBoxFlat.new();bg.bg_color=Color("192019");bg.set_corner_radius_all(5)
+  var fill=StyleBoxFlat.new();fill.bg_color={"health":Color("cf6d55"),"hunger":Color("ddb05d"),"thirst":Color("65b8cf"),"energy":Color("a7c76b")}[key];fill.set_corner_radius_all(5)
+  b.add_theme_stylebox_override("background",bg);b.add_theme_stylebox_override("fill",fill);r.add_child(b);bars[key]=b
+ objective=text_label(ui,"",18);objective.position=Vector2(22,191)
  toast=text_label(ui,"",22);toast.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;toast.anchor_left=.5;toast.anchor_right=.5;toast.offset_left=-310;toast.offset_right=310;toast.offset_top=38;toast.offset_bottom=75
- var bottom=HBoxContainer.new();ui.add_child(bottom);bottom.anchor_left=1;bottom.anchor_right=1;bottom.anchor_top=1;bottom.anchor_bottom=1;bottom.offset_left=-490;bottom.offset_right=-20;bottom.offset_top=-75;bottom.offset_bottom=-18;bottom.add_theme_constant_override("separation",10)
+ var bottom=HBoxContainer.new();ui.add_child(bottom);bottom.anchor_left=1;bottom.anchor_right=1;bottom.anchor_top=1;bottom.anchor_bottom=1;bottom.offset_left=-390;bottom.offset_right=-20;bottom.offset_top=-75;bottom.offset_bottom=-18;bottom.add_theme_constant_override("separation",10)
  btn(bottom,"ÇANTA",open_bag);btn(bottom,"ÜRET",open_craft);action=btn(bottom,"ETKİLEŞİM",interact)
- var top=HBoxContainer.new();ui.add_child(top);top.anchor_left=1;top.anchor_right=1;top.offset_left=-320;top.offset_right=-20;top.offset_top=20;top.offset_bottom=70
+ action.add_theme_stylebox_override("normal",styled(Color("ab7946e8"),Color("edc28b"),18))
+ var top=HBoxContainer.new();ui.add_child(top);top.anchor_left=1;top.anchor_right=1;top.offset_left=-270;top.offset_right=-20;top.offset_top=20;top.offset_bottom=70
  btn(top,"YAŞAM",open_skills);btn(top,"AYAR",open_settings)
  fps_label=text_label(ui,"",14);fps_label.anchor_left=1.;fps_label.anchor_right=1.;fps_label.offset_left=-160;fps_label.offset_right=-22;fps_label.offset_top=78;fps_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  var run=btn(ui,"KOŞ",toggle_sprint);run.toggle_mode=true;run.anchor_left=1.;run.anchor_right=1.;run.anchor_top=1.;run.anchor_bottom=1.;run.offset_left=-157;run.offset_right=-22;run.offset_top=-145;run.offset_bottom=-91
- prompt=text_label(ui,"",22);prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;prompt.anchor_left=.5;prompt.anchor_right=.5;prompt.anchor_top=1;prompt.anchor_bottom=1;prompt.offset_left=-300;prompt.offset_right=300;prompt.offset_top=-145;prompt.offset_bottom=-105
+ prompt=text_label(ui,"",20);prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;prompt.anchor_left=.5;prompt.anchor_right=.5;prompt.anchor_top=1;prompt.anchor_bottom=1;prompt.offset_left=-300;prompt.offset_right=300;prompt.offset_top=-145;prompt.offset_bottom=-105
  var hint=text_label(ui,"SOL: Hareket   •   SAĞ: Kamera",15);hint.anchor_top=1;hint.anchor_bottom=1;hint.offset_left=24;hint.offset_top=-34;hint.offset_bottom=-10
  stick=Control.new();ui.add_child(stick);stick.mouse_filter=Control.MOUSE_FILTER_IGNORE;stick.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);stick.draw.connect(draw_stick)
  panel=PanelContainer.new();ui.add_child(panel);panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;panel.grow_vertical=Control.GROW_DIRECTION_BOTH;panel.custom_minimum_size=Vector2(560,0);panel.add_theme_stylebox_override("panel",styled(Color("1e2c22fa"),Color("adab7b"),14));contents=VBoxContainer.new();panel.add_child(contents);contents.add_theme_constant_override("separation",8);panel.hide()
@@ -130,9 +136,9 @@ func _unhandled_input(e:InputEvent)->void:
    if e.index==look_touch:look_touch=-1
  elif e is InputEventScreenDrag:
   if e.index==move_touch:move_vector=((e.position-start_touch)/65.).limit_length()
-  elif e.index==look_touch: yaw-=e.relative.x*.004;pitch=clampf(pitch-e.relative.y*.003,-.7,.05)
+  elif e.index==look_touch: yaw-=e.relative.x*.004;pitch=clampf(pitch-e.relative.y*.003,-.72,.25)
  elif e is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-  yaw-=e.relative.x*.004;pitch=clampf(pitch-e.relative.y*.003,-.7,.05)
+  yaw-=e.relative.x*.004;pitch=clampf(pitch-e.relative.y*.003,-.72,.25)
  elif e is InputEventKey and e.pressed and not e.echo:
   if e.keycode==KEY_E:interact()
   elif e.keycode==KEY_C:open_craft()
@@ -156,9 +162,7 @@ func _physics_process(dt:float)->void:
  next.x=clampf(next.x,-64,64);next.z=clampf(next.z,-64,64)
  next.y=land.height(next.x,next.z)
  if d.length_squared()>.01:
-  var blocked=false
-  for tree in land.blockers:
-   if Vector2(tree.x-next.x,tree.z-next.z).length_squared()<.32:blocked=true;break
+  var blocked=land.tree_blocked(next,.56)
   if not blocked:player.position=next
   player.rotation.y=lerp_angle(player.rotation.y,atan2(-d.x,-d.z),minf(dt*12.,1.))
  player.animate(dt,d.length()*speed,working>0)
@@ -169,7 +173,7 @@ func _physics_process(dt:float)->void:
  animate_animals(dt)
  task_clock+=dt;autosave+=dt;weather_clock+=dt;notice_time-=dt
  if notice_time<=0:toast.text=""
- if task_clock>.18:task_clock=0;update_ui();land.lighting(data.hour);fps_label.text="%d FPS"%Engine.get_frames_per_second()
+ if task_clock>.18:task_clock=0;update_ui();land.lighting(data.hour);land.update_lod(player.position);fps_label.text="%d FPS"%Engine.get_frames_per_second()
  if autosave>25:autosave=0;save_game(false)
  if weather_clock>100:
   weather_clock=0;rain=not rain;land.env.fog_density=.019 if rain else .007
@@ -178,10 +182,10 @@ func _physics_process(dt:float)->void:
 func _process(dt:float)->void:
  if state=="play":update_camera(dt)
 func update_camera(dt:float)->void:
- var pivot=player.position+Vector3.UP*1.28
+ var pivot=player.position+Vector3.UP*1.22
  if not camera_ready:camera_focus=pivot;camera_ready=true
  camera_focus=camera_focus.lerp(pivot,1.-exp(-dt*12.))
- var off=Vector3(.52,1.25,camera_distance).rotated(Vector3.RIGHT,pitch).rotated(Vector3.UP,yaw)
+ var off=Vector3(.28,.62,camera_distance).rotated(Vector3.RIGHT,pitch).rotated(Vector3.UP,yaw)
  var target=camera_focus+off
  camera_scan_clock+=dt
  # Terrain and tree-aware camera boom, prevents nearby scenery hiding the player.
@@ -192,48 +196,46 @@ func update_camera(dt:float)->void:
    var point=camera_focus.lerp(target,float(i)/10.)
    if point.y<land.height(point.x,point.z)+.36:
     camera_obstruction=maxf(.2,(i-1)/10.);break
-   var blocked=false
-   for tree in land.blockers:
-    if Vector2(tree.x-point.x,tree.z-point.z).length_squared()<.24 and point.y-tree.y<6.:
-     blocked=true;break
-   if blocked:camera_obstruction=maxf(.2,(i-1)/10.);break
+   if land.tree_blocked(point,.49):camera_obstruction=maxf(.2,(i-1)/10.);break
  target=camera_focus.lerp(target,camera_obstruction)
  target.y=maxf(target.y,land.height(target.x,target.z)+.42)
  var old_dist=camera.position.distance_to(camera_focus)
  var new_dist=target.distance_to(camera_focus)
  camera.position=camera.position.lerp(target,1.-exp(-dt*(22. if new_dist<old_dist else 7.)))
- camera.look_at(camera_focus+Vector3.UP*.08)
+ camera.look_at(camera_focus+Vector3.UP*.12)
 func toggle_sprint()->void:sprint=not sprint
 func load_settings()->void:
  var cf=ConfigFile.new()
  if cf.load(settings_path)==OK:
   quality=clampi(int(cf.get_value("video","quality",1)),0,2)
-  fps_limit=clampi(int(cf.get_value("video","fps",60)),30,120)
-  camera_distance=clampf(float(cf.get_value("video","distance",4.1)),3.2,6.2)
+  fps_limit=clampi(int(cf.get_value("video","fps",120)),30,120)
+  camera_distance=clampf(float(cf.get_value("video","distance",3.15)),2.55,5.6)
+  if int(cf.get_value("video","camera_revision",0))<1:camera_distance=3.15
  apply_settings()
 func apply_settings()->void:
  Engine.max_fps=fps_limit
  DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED if fps_limit>60 else DisplayServer.VSYNC_ENABLED)
  land.set_quality(quality)
- get_viewport().scaling_3d_scale=[.72,.9,1.][quality]
+ get_viewport().scaling_3d_scale=[.75,1.,1.][quality]
 func change_setting(key:String,value:float)->void:
  match key:
   "quality":quality=int(value)
   "fps":fps_limit=int(value)
   "distance":camera_distance=value
  apply_settings()
- var cf=ConfigFile.new();cf.set_value("video","quality",quality);cf.set_value("video","fps",fps_limit);cf.set_value("video","distance",camera_distance);cf.save(settings_path)
+ var cf=ConfigFile.new();cf.set_value("video","quality",quality);cf.set_value("video","fps",fps_limit);cf.set_value("video","distance",camera_distance);cf.set_value("video","camera_revision",1);cf.save(settings_path)
 func select_setting(key:String,value:float)->void:
  change_setting(key,value);open_settings()
 func open_settings()->void:
  show_panel("GÖRÜNTÜ VE KONTROL","settings")
  text_label(contents,"Grafik kalitesi: "+["Düşük","Dengeli","Yüksek"][quality],18)
+ text_label(contents,"Aktif çevre: %d / %d örnek"%[land.active_instances,land.total_instances],16)
  var row=HBoxContainer.new();contents.add_child(row)
  for i in 3:btn(row,["Düşük","Dengeli","Yüksek"][i],select_setting.bind("quality",i))
  text_label(contents,"Kare hızı sınırı: %d"%fps_limit,18)
  var fps_row=HBoxContainer.new();contents.add_child(fps_row)
  for limit in [30,60,120]:btn(fps_row,"%d FPS"%limit,select_setting.bind("fps",limit))
- var slider=HSlider.new();slider.min_value=3.2;slider.max_value=6.2;slider.step=.1;slider.value=camera_distance;contents.add_child(slider);slider.value_changed.connect(func(v):change_setting("distance",v))
+ var slider=HSlider.new();slider.min_value=2.55;slider.max_value=5.6;slider.step=.1;slider.value=camera_distance;contents.add_child(slider);slider.value_changed.connect(func(v):change_setting("distance",v))
  text_label(contents,"Kamera uzaklığı",16)
  btn(contents,"Oyunu kaydet",save_game)
  btn(contents,"Kapat",close_panel)
@@ -242,7 +244,8 @@ func animate_people(dt:float)->void:
   var n=people[i];var a=float(data.hour)*1.7+i*1.5;var target=land.surface(-8.+cos(a)*4.,9.+sin(a)*3.)
   var diff=target-n.position;var step=diff.limit_length(dt*1.05);n.position+=step;n.position.y=land.height(n.position.x,n.position.z)
   if diff.length()>.2:n.rotation.y=atan2(-diff.x,-diff.z)
-  if n.position.distance_squared_to(player.position)<900.:n.animate(dt,.85 if diff.length()>.2 else 0.,false)
+  n.visible=n.position.distance_squared_to(player.position)<3600.
+  if n.visible:n.animate(dt,1.05 if diff.length()>.2 else 0.,false)
 func animate_animals(dt:float)->void:
  for a in animals:
   var n:Node3D=a.node
@@ -338,7 +341,7 @@ func begin_craft(k:String)->void:
   timing_title=text_label(contents,"Taşın hassas noktasına vur: 0 / 4",20)
   stone_work=StoneWork.new();contents.add_child(stone_work);stone_work.setup(land.scanned_rock if land.scanned_rock!=null else land.rock_mesh())
   timing_bar=ProgressBar.new();timing_bar.custom_minimum_size=Vector2(520,30);timing_bar.show_percentage=false;contents.add_child(timing_bar)
-  text_label(contents,"Taşı sürükleyerek incele. %40–65 aralığında vur.",16);var choices=HBoxContainer.new();contents.add_child(choices);btn(choices,"VUR",knap_hit);btn(choices,"Vazgeç",open_craft)
+  text_label(contents,"İşaretli noktayı öne çevir. %40–65 aralığında vur.",16);var choices=HBoxContainer.new();contents.add_child(choices);btn(choices,"VUR",knap_hit);btn(choices,"Vazgeç",open_craft)
   return
  if Progress.craft(data,k):
   if k in ["fire","shelter"]:data.flags[k]=true;sync_camp()
@@ -346,14 +349,14 @@ func begin_craft(k:String)->void:
 func knap_hit()->void:
  if state!="knap":return
  knife_hits+=1
- var success=timing>=.40 and timing<=.65
+ var success=timing>=.40 and timing<=.65 and (not is_instance_valid(stone_work) or stone_work.aligned())
  if is_instance_valid(stone_work):stone_work.strike(success)
  if success:knife_quality+=1
  if knife_hits>=4:
   if knife_quality>=2 and Progress.craft(data,"blade"):message("Taş bıçak hazır! El becerisi +3")
   else:message("Yontma başarısız • tekrar dene")
   open_craft()
- else:timing_title.text="Vuruş %d / 4  •  İsabet %d"%[knife_hits,knife_quality]
+ else:timing_title.text="Vuruş %d / 4  •  İsabet %d  •  %s"%[knife_hits,knife_quality,"İsabet" if success else "Iskaladın"]
 func begin_fish()->void:
  if Progress.count(data,"rod")==0 or land.river_dist(player.position.x,player.position.z)>7:return
  timing=0.;show_panel("BALIKÇILIK","fish");text_label(contents,"Oltayı doğru zamanda çek",20)

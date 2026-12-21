@@ -16,6 +16,8 @@ var animator:AnimationPlayer
 var skeleton:Skeleton3D
 var current_animation:=""
 var using_imported:=false
+var low_detail:=false
+var anim_clock:=0.0
 static func mat(c:Color)->Material:
  if not mats.has(c):
   var m=ShaderMaterial.new();m.shader=preload("res://shaders/organic.gdshader");m.set_shader_parameter("base_color",c);m.set_shader_parameter("detail_strength",.28 if c.r<c.g*1.4 else .14);mats[c]=m
@@ -41,8 +43,9 @@ func detail(parent:Node3D,p:Vector3,s:Vector3,c:Color)->MeshInstance3D:
  if not meshes.has("detail"):
   var m=SphereMesh.new();m.radial_segments=20;m.rings=12;meshes["detail"]=m
  var obj=MeshInstance3D.new();obj.mesh=meshes["detail"];obj.material_override=mat(c);parent.add_child(obj);obj.position=p;obj.scale=s;return obj
-func build(skin:=Color("ad7754"),hide:=Color("594735"))->void:
- var path="res://assets/generated/human.glb"
+func build(skin:=Color("ad7754"),hide:=Color("594735"),npc:=false)->void:
+ low_detail=npc
+ var path="res://assets/generated/human_lod.glb" if npc else "res://assets/generated/human.glb"
  if ResourceLoader.exists(path):
   var pack=load(path) as PackedScene
   imported_model=pack.instantiate() as Node3D
@@ -52,6 +55,7 @@ func build(skin:=Color("ad7754"),hide:=Color("594735"))->void:
   if not sk.is_empty() and not ap.is_empty():
    skeleton=sk[0] as Skeleton3D;animator=ap[0] as AnimationPlayer
    using_imported=true
+   if low_detail:animator.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
    for mesh_node in imported_model.find_children("*","MeshInstance3D",true,false):
     for i in mesh_node.mesh.get_surface_count():
      var source=mesh_node.mesh.surface_get_material(i)
@@ -127,6 +131,9 @@ func animate(delta:float,speed:float,working:bool)->void:
   if current_animation!=desired and animator.has_animation(desired):
    current_animation=desired;animator.play(desired,.20)
   animator.speed_scale=clampf(speed/3.15,.65,1.35) if desired=="Walk" else 1.
+  if low_detail:
+   anim_clock+=delta
+   if anim_clock>=.0625:animator.advance(anim_clock);anim_clock=0.
   return
  var stride=motion*.78
  skill_motion=move_toward(skill_motion,1.0 if working else 0.0,delta*5.)

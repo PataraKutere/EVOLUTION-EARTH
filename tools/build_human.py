@@ -61,7 +61,7 @@ for p,(g,face) in zip(mesh.polygons,selected):
 for i,j in remap.items():
     x,y,z=V[i]
     if -2.25<y<5.45 and abs(x)<(2.1 if y>3.2 else 1.85):
-        mesh.vertices[j].co.x*=1.045;mesh.vertices[j].co.y*=1.06
+        mesh.vertices[j].co.x*=1.07 if y>1 else 1.11;mesh.vertices[j].co.y*=1.10 if y>1 else 1.17
 for n in names:ob.vertex_groups.new(name=n)
 for i,j in remap.items():
     ws=sorted(weights[i].items(),key=lambda q:-q[1])[:4] or [('head' if V[i][1]>6 else 'root',1.)]
@@ -80,10 +80,10 @@ def pose(t,mode):
         wave=math.sin(t)*sgn
         # MakeHuman A pose: return upper arm to an informal resting stance.
         b=rig.pose.bones['upperarm01.'+side]
-        b.rotation_quaternion=rot(b.name,(0,1,0),sgn*.53)@rot(b.name,(1,0,0),-wave*amp*.75 if not work else -.65+math.sin(t)*.25)
-        b=rig.pose.bones['lowerarm01.'+side];b.rotation_quaternion=rot(b.name,(1,0,0),-.18-max(0.,wave)*amp*.45 if not work else -1.0)
-        b=rig.pose.bones['upperleg01.'+side];b.rotation_quaternion=rot(b.name,(1,0,0),wave*amp)
-        b=rig.pose.bones['lowerleg01.'+side];b.rotation_quaternion=rot(b.name,(1,0,0),max(0.,-wave)*amp*.85)
+        b.rotation_quaternion=rot(b.name,(0,1,0),sgn*.44)@rot(b.name,(1,0,0),wave*amp*.64 if not work else -.45+math.sin(t)*.38)
+        b=rig.pose.bones['lowerarm01.'+side];b.rotation_quaternion=rot(b.name,(1,0,0),.16-max(0.,wave)*amp*.26 if not work else -.70)
+        b=rig.pose.bones['upperleg01.'+side];b.rotation_quaternion=rot(b.name,(1,0,0),wave*amp)@rot(b.name,(0,1,0),sgn*.12)
+        b=rig.pose.bones['lowerleg01.'+side];b.rotation_quaternion=rot(b.name,(1,0,0),max(0.,-wave)*amp*.75)
     b=rig.pose.bones['spine03'];b.rotation_quaternion=rot(b.name,(1,0,0),.16 if work else .05 if walk else math.sin(t)*.015)
     b=rig.pose.bones['root'];b.location=b.bone.matrix_local.to_3x3().inverted()@Vector((0,0,(abs(math.sin(t))*amp*.028 if walk else -.025 if work else math.sin(t)*.004)))
 for mode,frames in [('Idle',48),('Walk',32),('Run',24),('Work',32)]:
@@ -99,6 +99,12 @@ pose(0,'Idle')
 bpy.context.scene.render.fps=30
 bpy.ops.export_scene.gltf(filepath=str(D/'human.glb'),export_format='GLB',export_animations=True,export_animation_mode='NLA_TRACKS',export_yup=True)
 print('HUMAN mesh:',len(verts),'vertices,',len(names),'bones')
+# Reduced NPC mesh shares the exact skeleton, materials and four animation clips.
+bpy.context.view_layer.objects.active=ob;ob.select_set(True)
+lod=ob.modifiers.new('NPC LOD','DECIMATE');lod.ratio=.26
+bpy.ops.object.modifier_apply(modifier=lod.name)
+bpy.ops.export_scene.gltf(filepath=str(D/'human_lod.glb'),export_format='GLB',export_animations=True,export_animation_mode='NLA_TRACKS',export_yup=True)
+
 
 # Mobile-ready scan: simplify original rock from 14,844 triangles to ~1,800.
 for asset,out,ratio in [('rock_07','rock',.12),('fern_02','fern',.55)]:
@@ -115,3 +121,34 @@ for asset,out,ratio in [('rock_07','rock',.12),('fern_02','fern',.55)]:
         mod=obj.modifiers.new('Mobile LOD','DECIMATE');mod.ratio=ratio;bpy.ops.object.modifier_apply(modifier=mod.name)
         print(out,'triangles',len(obj.data.polygons))
     bpy.ops.export_scene.gltf(filepath=str(D/(out+'.glb')),export_format='GLB',export_animations=False)
+
+# Scanned pine and grass, trimmed to a single variant with two explicit LOD budgets.
+for asset,out,budget,lod_budget in [('pine_sapling_small','pine',6200,850),('grass_medium_02','grass',280,0)]:
+    bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
+    bpy.ops.import_scene.gltf(filepath=str(CACHE/asset/(asset+'_1k.gltf')))
+    objs=[o for o in bpy.context.scene.objects if o.type=='MESH']
+    keep=min(objs,key=lambda o:len(o.data.polygons))
+    for obj in objs:
+        if obj!=keep:bpy.data.objects.remove(obj,do_unlink=True)
+    bpy.ops.object.select_all(action='DESELECT');keep.select_set(True);bpy.context.view_layer.objects.active=keep
+    bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
+    # Normalize pivot to ground, retain natural proportions.
+    low=min(v.co.z for v in keep.data.vertices);high=max(v.co.z for v in keep.data.vertices)
+    box=keep.bound_box;cx=(min(v[0] for v in box)+max(v[0] for v in box))/2;cy=(min(v[1] for v in box)+max(v[1] for v in box))/2
+    sc=(5.7 if out=='pine' else .48)/max(.01,high-low)
+    for v in keep.data.vertices:v.co=(v.co-Vector((cx,cy,low)))*sc
+    # Preserve material separation by simplifying each separated material independently.
+    bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT');bpy.ops.mesh.separate(type='MATERIAL');bpy.ops.object.mode_set(mode='OBJECT')
+    parts=[o for o in bpy.context.scene.objects if o.type=='MESH']
+    for obj in parts:
+        bpy.context.view_layer.objects.active=obj
+        total=len(obj.data.polygons)
+        target= min(total, 500 if out=='pine' and total<3000 else budget)
+        mod=obj.modifiers.new('Mobile LOD','DECIMATE');mod.ratio=min(1.,target/max(1,total));bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.ops.object.select_all(action='SELECT');bpy.context.view_layer.objects.active=parts[0];bpy.ops.object.join();keep=bpy.context.object
+    bpy.ops.export_scene.gltf(filepath=str(D/(out+'.glb')),export_format='GLB',export_animations=False)
+    print(out,'triangles',len(keep.data.polygons))
+    if lod_budget:
+        mod=keep.modifiers.new('Far LOD','DECIMATE');mod.ratio=lod_budget/max(1,len(keep.data.polygons));bpy.ops.object.modifier_apply(modifier=mod.name)
+        bpy.ops.export_scene.gltf(filepath=str(D/(out+'_lod.glb')),export_format='GLB',export_animations=False)
+        print(out,'far triangles',len(keep.data.polygons))
