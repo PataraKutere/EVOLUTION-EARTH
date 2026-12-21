@@ -15,6 +15,18 @@ func run()->void:
  check(g.player.limbs.size()==8,"articulated humanoid")
  check(g.camera.current,"third person camera")
  check(g.land.height(10,0)<g.land.height(-6,0),"river valley")
+ check(g.land.tree_batch_count==8 and g.land.foliage_batches.size()==5,"four tree variants and instanced foliage")
+ var batch=g.land.foliage_batches.back().multimesh
+ g.change_setting("quality",0);check(not g.land.sun.shadow_enabled and batch.visible_instance_count<batch.instance_count,"low graphics reduces render workload")
+ g.change_setting("quality",2);check(g.land.sun.shadow_enabled and batch.visible_instance_count==batch.instance_count,"high graphics restores foliage and shadows")
+ g.change_setting("fps",120);check(Engine.max_fps==120,"120 FPS cap selectable")
+ g.change_setting("distance",5.);g.load_settings();check(g.camera_distance==5. and g.quality==2 and g.fps_limit==120,"graphics settings persisted")
+ g.open_settings();check(g.state=="settings","settings panel opens");g.close_panel()
+ g.toggle_sprint();check(g.sprint,"sprint toggle");g.toggle_sprint()
+ g.player.animate(.1,4.,false);check(g.player.motion>0.,"smooth running blend")
+ g.player.equip("axe");check(g.player.tool.get_child_count()>0,"visible equipped tool")
+ g.update_camera(.1);check(g.camera.position.is_finite(),"camera follows safely")
+
  var item=g.land.resources[0];g.player.position=item.node.position;g.interact();check(g.working>0,"resource interaction starts work")
  g.finish_work();g.working=0
  check(P.count(g.data,item.kind)==2 and item.cooldown>0,"resource collected")
