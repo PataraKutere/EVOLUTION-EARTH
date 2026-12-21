@@ -28,15 +28,22 @@ func setup(rock:Mesh)->void:
  core=MeshInstance3D.new();core.mesh=rock;pivot.add_child(core);core.scale=Vector3.ONE*scale_factor;core.position=-box.get_center()*scale_factor
  hammer=MeshInstance3D.new();hammer.mesh=rock;world.add_child(hammer);hammer.scale=Vector3.ONE*scale_factor*.38;hammer.position=Vector3(.83,.77,.10)
  marker=MeshInstance3D.new();var sphere=SphereMesh.new();sphere.radius=.035;sphere.height=.07;marker.mesh=sphere
- var m=StandardMaterial3D.new();m.albedo_color=Color("f5c36e");m.emission_enabled=true;m.emission=Color("f5a844");marker.material_override=m;pivot.add_child(marker);marker.position=Vector3(.28,.22,.33)
+ var m=StandardMaterial3D.new();m.albedo_color=Color("f5c36e");m.emission_enabled=true;m.emission=Color("f5a844");marker.material_override=m;pivot.add_child(marker);update_marker()
 func _gui_input(event:InputEvent)->void:
  if event is InputEventScreenDrag:
-  aim_offset=wrapf(aim_offset+event.relative.x*.015,-PI,PI);pivot.rotation.y=.7+aim_offset;accept_event()
+  aim_offset=wrapf(aim_offset+event.relative.x*.015,-PI,PI);update_aim();accept_event()
  elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-  aim_offset=wrapf(aim_offset+event.relative.x*.015,-PI,PI);pivot.rotation.y=.7+aim_offset;accept_event()
-func aligned()->bool:return absf(wrapf(aim_offset-target_angle,-PI,PI))<.52
+  aim_offset=wrapf(aim_offset+event.relative.x*.015,-PI,PI);update_aim();accept_event()
+func update_aim()->void:pivot.rotation.y=.7+aim_offset
+func update_marker()->void:
+ var angle=-.7-target_angle
+ marker.position=Vector3(sin(angle)*.47,.22,cos(angle)*.47)
+func aligned()->bool:return absf(wrapf(aim_offset-target_angle,-PI,PI))<=.66
+func align_target()->void:
+ aim_offset=target_angle;update_aim()
 func strike(success:bool)->void:
- hit_count+=1;last_hit=success
+ last_hit=success
+ if success:hit_count+=1
  var old=hammer.position;var swing=create_tween();swing.tween_property(hammer,"position",Vector3(.23,.2,.1),.09);swing.tween_property(hammer,"position",old,.14)
  if success:
   core.scale*=Vector3(.86,.92,.93)
@@ -44,5 +51,5 @@ func strike(success:bool)->void:
   var visual=MeshInstance3D.new();visual.mesh=mesh;chip.add_child(visual);visual.scale=Vector3.ONE*scale_factor*.17
   var shape=CollisionShape3D.new();var ball=SphereShape3D.new();ball.radius=.07;shape.shape=ball;chip.add_child(shape);chips.append(chip)
   chip.apply_central_impulse(Vector3(.17,.10,.04));chip.apply_torque_impulse(Vector3(.006,.011,.003))
- target_angle=wrapf(hit_count*.65,-PI,PI)
- marker.position=Vector3(sin(-target_angle)*.38,.22,cos(-target_angle)*.38)
+ if success:
+  target_angle=wrapf(hit_count*1.1,-PI,PI);update_marker()

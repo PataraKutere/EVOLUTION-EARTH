@@ -2,7 +2,7 @@ extends Node3D
 const Land=preload("res://scripts/land.gd")
 const Human=preload("res://scripts/anatomy.gd")
 const Progress=preload("res://scripts/progress.gd")
-const NAMES={"stone":"Taş","wood":"Odun","fiber":"Lif","berries":"Meyve","meat":"Et","fish":"Balık","blade":"Taş bıçak","axe":"Balta","fire":"Ocak","shelter":"Barınak","spear":"Mızrak","rod":"Olta"}
+const NAMES={"stone":"Taş","wood":"Odun","fiber":"Lif","berries":"Meyve","meat":"Et","fish":"Balık","blade":"Taş bıçak","axe":"Balta","fire":"Ocak","shelter":"Barınak","spear":"Mızrak","rod":"Olta","basket":"Sepet","hammer":"Taş çekiç","storehouse":"Ambar","hoe":"Çapa","garden":"Tarla","grain":"Tahıl"}
 var land:Node3D
 var player:Node3D
 var camera:Camera3D
@@ -23,6 +23,8 @@ var state:="play"
 var ui:Control
 var stats:Label
 var objective:Label
+var guide:Label
+var crafting_job:=""
 var prompt:Label
 var toast:Label
 var panel:PanelContainer
@@ -39,6 +41,7 @@ var knife_hits:=0
 var timing:=0.
 var timing_bar:ProgressBar
 var timing_title:Label
+var timing_fill:StyleBoxFlat
 var knife_quality:=0
 var stone_work:SubViewportContainer
 const StoneWork=preload("res://scripts/stone_work.gd")
@@ -48,6 +51,9 @@ var quality:=1
 var fps_limit:=120
 var sprint:=false
 var camera_distance:=3.15
+var camera_distance_label:Label
+var settlement_nodes:Dictionary={}
+var last_chapter:=-1
 var fps_label:Label
 var settings_path:="user://graphics.cfg"
 var camera_focus:=Vector3.ZERO
@@ -72,6 +78,7 @@ func _ready()->void:
   var a=Node3D.new();add_child(a);a.position=land.surface(-20+i*4,-12-i*2);deer(a);animals.append({"node":a,"hp":2,"respawn":0.,"phase":i*1.1})
  make_ui()
  load_settings()
+ build_settlement_visuals()
  sync_camp()
  update_ui()
 
@@ -107,19 +114,22 @@ func make_ui()->void:
   var bg=StyleBoxFlat.new();bg.bg_color=Color("192019");bg.set_corner_radius_all(5)
   var fill=StyleBoxFlat.new();fill.bg_color={"health":Color("cf6d55"),"hunger":Color("ddb05d"),"thirst":Color("65b8cf"),"energy":Color("a7c76b")}[key];fill.set_corner_radius_all(5)
   b.add_theme_stylebox_override("background",bg);b.add_theme_stylebox_override("fill",fill);r.add_child(b);bars[key]=b
- objective=text_label(ui,"",18);objective.position=Vector2(22,191)
+ objective=text_label(ui,"",18);objective.position=Vector2(22,191);objective.custom_minimum_size.x=340;objective.size.x=340;objective.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ guide=text_label(ui,"",16);guide.position=Vector2(22,285);guide.add_theme_color_override("font_color",Color("f5d488"))
  toast=text_label(ui,"",22);toast.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;toast.anchor_left=.5;toast.anchor_right=.5;toast.offset_left=-310;toast.offset_right=310;toast.offset_top=38;toast.offset_bottom=75
  var bottom=HBoxContainer.new();ui.add_child(bottom);bottom.anchor_left=1;bottom.anchor_right=1;bottom.anchor_top=1;bottom.anchor_bottom=1;bottom.offset_left=-390;bottom.offset_right=-20;bottom.offset_top=-75;bottom.offset_bottom=-18;bottom.add_theme_constant_override("separation",10)
  btn(bottom,"ÇANTA",open_bag);btn(bottom,"ÜRET",open_craft);action=btn(bottom,"ETKİLEŞİM",interact)
  action.add_theme_stylebox_override("normal",styled(Color("ab7946e8"),Color("edc28b"),18))
  var top=HBoxContainer.new();ui.add_child(top);top.anchor_left=1;top.anchor_right=1;top.offset_left=-270;top.offset_right=-20;top.offset_top=20;top.offset_bottom=70
  btn(top,"YAŞAM",open_skills);btn(top,"AYAR",open_settings)
+ var zoom=HBoxContainer.new();ui.add_child(zoom);zoom.anchor_left=1;zoom.anchor_right=1;zoom.offset_left=-270;zoom.offset_right=-20;zoom.offset_top=105;zoom.offset_bottom=155
+ btn(zoom,"KAMERA +",zoom_camera.bind(-.75));btn(zoom,"KAMERA −",zoom_camera.bind(.75))
  fps_label=text_label(ui,"",14);fps_label.anchor_left=1.;fps_label.anchor_right=1.;fps_label.offset_left=-160;fps_label.offset_right=-22;fps_label.offset_top=78;fps_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  var run=btn(ui,"KOŞ",toggle_sprint);run.toggle_mode=true;run.anchor_left=1.;run.anchor_right=1.;run.anchor_top=1.;run.anchor_bottom=1.;run.offset_left=-157;run.offset_right=-22;run.offset_top=-145;run.offset_bottom=-91
  prompt=text_label(ui,"",20);prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;prompt.anchor_left=.5;prompt.anchor_right=.5;prompt.anchor_top=1;prompt.anchor_bottom=1;prompt.offset_left=-300;prompt.offset_right=300;prompt.offset_top=-145;prompt.offset_bottom=-105
  var hint=text_label(ui,"SOL: Hareket   •   SAĞ: Kamera",15);hint.anchor_top=1;hint.anchor_bottom=1;hint.offset_left=24;hint.offset_top=-34;hint.offset_bottom=-10
  stick=Control.new();ui.add_child(stick);stick.mouse_filter=Control.MOUSE_FILTER_IGNORE;stick.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);stick.draw.connect(draw_stick)
- panel=PanelContainer.new();ui.add_child(panel);panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;panel.grow_vertical=Control.GROW_DIRECTION_BOTH;panel.custom_minimum_size=Vector2(560,0);panel.add_theme_stylebox_override("panel",styled(Color("1e2c22fa"),Color("adab7b"),14));contents=VBoxContainer.new();panel.add_child(contents);contents.add_theme_constant_override("separation",8);panel.hide()
+ panel=PanelContainer.new();ui.add_child(panel);panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;panel.grow_vertical=Control.GROW_DIRECTION_BOTH;panel.custom_minimum_size=Vector2(650,0);panel.add_theme_stylebox_override("panel",styled(Color("1e2c22fa"),Color("adab7b"),14));var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(620,560);scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;panel.add_child(scroll);contents=VBoxContainer.new();contents.size_flags_horizontal=Control.SIZE_EXPAND_FILL;scroll.add_child(contents);contents.add_theme_constant_override("separation",8);panel.hide()
 func draw_stick()->void:
  var o=start_touch if move_touch>=0 else Vector2(105,ui.size.y-125)
  stick.draw_circle(o,57,Color(.04,.08,.06,.30));stick.draw_arc(o,57,0,TAU,48,Color(.78,.83,.67,.62),2,true);stick.draw_circle(o+move_vector*43,24,Color(.80,.83,.65,.58))
@@ -137,6 +147,8 @@ func _unhandled_input(e:InputEvent)->void:
  elif e is InputEventScreenDrag:
   if e.index==move_touch:move_vector=((e.position-start_touch)/65.).limit_length()
   elif e.index==look_touch: yaw-=e.relative.x*.004;pitch=clampf(pitch-e.relative.y*.003,-.72,.25)
+ elif e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+  zoom_camera(-.5 if e.button_index==MOUSE_BUTTON_WHEEL_UP else .5)
  elif e is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
   yaw-=e.relative.x*.004;pitch=clampf(pitch-e.relative.y*.003,-.72,.25)
  elif e is InputEventKey and e.pressed and not e.echo:
@@ -144,11 +156,14 @@ func _unhandled_input(e:InputEvent)->void:
   elif e.keycode==KEY_C:open_craft()
   elif e.keycode==KEY_B:open_bag()
   elif e.keycode==KEY_F5:save_game()
+  elif e.keycode==KEY_MINUS:zoom_camera(.75)
+  elif e.keycode==KEY_EQUAL:zoom_camera(-.75)
  stick.queue_redraw()
 func _physics_process(dt:float)->void:
  if state=="knap" or state=="fish":
-  timing=fmod(timing+dt*.72,1.)
+  timing=fmod(timing+dt*(.42 if state=="knap" else .60),1.)
   timing_bar.value=timing*100
+  if is_instance_valid(timing_fill):timing_fill.bg_color=Color("8dc65f") if (timing>=.25 and timing<=.80 if state=="knap" else timing>=.35 and timing<=.85) else Color("c37550")
   return
  if state!="play":return
  var m=move_vector+Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
@@ -157,7 +172,9 @@ func _physics_process(dt:float)->void:
  var speed= ((5.6 if sprint or Input.is_physical_key_pressed(KEY_SHIFT) else 3.15) if data.energy>10 else 1.7)*(0.5 if land.river_dist(player.position.x,player.position.z)<4 else 1.0)
  if working>0:
   working-=dt;d=Vector3.ZERO
-  if working<=0:finish_work()
+  if working<=0:
+   if crafting_job!="":finish_production()
+   else:finish_work()
  var next=player.position+d*speed*dt
  next.x=clampf(next.x,-64,64);next.z=clampf(next.z,-64,64)
  next.y=land.height(next.x,next.z)
@@ -180,7 +197,7 @@ func _physics_process(dt:float)->void:
   message("Yağmur başladı" if rain else "Gökyüzü açıldı")
  if data.health<=0: data.health=35;data.hunger=50;data.thirst=65;data.energy=45;player.position=land.surface(-6,6);message("Kabile seni kampa taşıdı")
 func _process(dt:float)->void:
- if state=="play":update_camera(dt)
+ if state in ["play","settings"]:update_camera(dt)
 func update_camera(dt:float)->void:
  var pivot=player.position+Vector3.UP*1.22
  if not camera_ready:camera_focus=pivot;camera_ready=true
@@ -209,7 +226,7 @@ func load_settings()->void:
  if cf.load(settings_path)==OK:
   quality=clampi(int(cf.get_value("video","quality",1)),0,2)
   fps_limit=clampi(int(cf.get_value("video","fps",120)),30,120)
-  camera_distance=clampf(float(cf.get_value("video","distance",3.15)),2.55,5.6)
+  camera_distance=clampf(float(cf.get_value("video","distance",3.15)),2.2,8.0)
   if int(cf.get_value("video","camera_revision",0))<1:camera_distance=3.15
  apply_settings()
 func apply_settings()->void:
@@ -221,9 +238,13 @@ func change_setting(key:String,value:float)->void:
  match key:
   "quality":quality=int(value)
   "fps":fps_limit=int(value)
-  "distance":camera_distance=value
+  "distance":camera_distance=clampf(value,2.2,8.0);camera_scan_clock=1.0
  apply_settings()
  var cf=ConfigFile.new();cf.set_value("video","quality",quality);cf.set_value("video","fps",fps_limit);cf.set_value("video","distance",camera_distance);cf.set_value("video","camera_revision",1);cf.save(settings_path)
+func zoom_camera(delta:float)->void:
+ change_setting("distance",camera_distance+delta)
+ if is_instance_valid(camera_distance_label):camera_distance_label.text="Kamera: %.1f m"%camera_distance
+ if state=="settings":update_camera(.2)
 func select_setting(key:String,value:float)->void:
  change_setting(key,value);open_settings()
 func open_settings()->void:
@@ -235,8 +256,9 @@ func open_settings()->void:
  text_label(contents,"Kare hızı sınırı: %d"%fps_limit,18)
  var fps_row=HBoxContainer.new();contents.add_child(fps_row)
  for limit in [30,60,120]:btn(fps_row,"%d FPS"%limit,select_setting.bind("fps",limit))
- var slider=HSlider.new();slider.min_value=2.55;slider.max_value=5.6;slider.step=.1;slider.value=camera_distance;contents.add_child(slider);slider.value_changed.connect(func(v):change_setting("distance",v))
- text_label(contents,"Kamera uzaklığı",16)
+ var slider=HSlider.new();slider.min_value=2.2;slider.max_value=8.0;slider.step=.1;slider.value=camera_distance;contents.add_child(slider);slider.value_changed.connect(func(v):change_setting("distance",v))
+ camera_distance_label=text_label(contents,"Kamera: %.1f m"%camera_distance,16)
+ var zoom=HBoxContainer.new();contents.add_child(zoom);btn(zoom,"Yakınlaştır",zoom_camera.bind(-.75));btn(zoom,"Uzaklaştır",zoom_camera.bind(.75))
  btn(contents,"Oyunu kaydet",save_game)
  btn(contents,"Kapat",close_panel)
 func animate_people(dt:float)->void:
@@ -263,50 +285,54 @@ func nearest_game()->Dictionary:
   if a.respawn==0 and a.node.position.distance_to(player.position)<4.0:return a
  return {}
 func get_context()->String:
- if working>0:return "İşleniyor..."
+ if working>0:return ("Üretim: "+NAMES[crafting_job]) if crafting_job!="" else "İşleniyor..."
  if land.river_dist(player.position.x,player.position.z)<4.4:return "Su iç"
  if data.flags.shelter and player.position.distance_to(land.shelter_node.position)<3.:return "Dinlen"
  if not nearest_game().is_empty() and Progress.count(data,"spear")>0:return "Avlan"
  var r=land.nearest(player.position)
  if not r.is_empty():return NAMES[r.kind]+" topla"
+ if near_villager():return "Kabile ile konuş"
  return "Yakında kaynak yok"
 func interact()->void:
  if state!="play" or working>0:return
  if land.river_dist(player.position.x,player.position.z)<4.4:
-  data.thirst=minf(100.,data.thirst+35.);message("Su içtin");return
+  data.thirst=minf(100.,data.thirst+35.);data.flags.drank=true;message("Su içtin");return
  if data.flags.shelter and player.position.distance_to(land.shelter_node.position)<3.:
-  data.energy=minf(100.,data.energy+65.);data.hour+=2.;if data.hour>=24:data.day+=1;data.hour-=24
+  data.energy=minf(100.,data.energy+65.);data.flags.rested=true;Progress.advance(data,2.)
   message("Dinlendin");return
  var a=nearest_game()
  if not a.is_empty() and Progress.count(data,"spear")>0:
   a.hp-=1
-  if a.hp<=0:a.node.hide();a.respawn=90.;Progress.gain(data,"meat",3);data.skills.hunt+=4;message("Av başarılı • +3 et")
+  if a.hp<=0:a.node.hide();a.respawn=90.;Progress.gain(data,"meat",3);Progress.xp(data,"hunt",8);message("Av başarılı • +3 et")
   else:message("Av yaralandı")
   return
  var r=land.nearest(player.position)
- if r.is_empty():message("Bir kaynağa yaklaş");return
+ if r.is_empty():
+  if near_villager():open_tribe();return
+  message("Bir kaynağa yaklaş");return
  if data.energy<3:message("Önce dinlen");return
  work_target=r;working=.6 if r.kind=="wood" and Progress.count(data,"axe")>0 else 1.2
 func finish_work()->void:
  if work_target.is_empty():return
  var kind:String=work_target.kind
- var quantity=3 if kind=="wood" and Progress.count(data,"axe")>0 else 2
- Progress.gain(data,kind,quantity);data.skills.gather+=1;data.energy=maxf(0,data.energy-1.8)
+ var quantity=3 if (kind=="wood" and Progress.count(data,"axe")>0) or Progress.count(data,"basket")>0 else 2
+ Progress.gain(data,kind,quantity);Progress.xp(data,"gather",2);data.energy=maxf(0,data.energy-1.8)
  work_target.node.hide();work_target.cooldown=50.;work_target={};message("+%d %s"%[quantity,NAMES[kind]])
 func message(t:String)->void:toast.text=t;notice_time=2.7;update_ui()
 func sync_camp()->void:
  land.fire_node.visible=data.flags.fire;land.shelter_node.visible=data.flags.shelter
+ for key in settlement_nodes:settlement_nodes[key].visible=data.flags[key]
 func update_ui()->void:
  if not is_instance_valid(stats):return
  stats.text="Gün %d  •  %02d:%02d   %s"%[data.day,int(data.hour),int(fmod(data.hour,1.)*60),"Yağmurlu" if rain else "Açık"]
  for k in bars:bars[k].value=data[k]
- if Progress.count(data,"blade")==0 and Progress.count(data,"axe")==0 and Progress.count(data,"spear")==0:objective.text="İlk hedef: 3 taş bul ve bıçak yont"
- elif Progress.count(data,"axe")==0:objective.text="Hedef: Taş balta üret"
- elif not data.flags.fire:objective.text="Hedef: Kamp ateşi kur"
- elif not data.flags.shelter:objective.text="Hedef: Barınak inşa et"
- else:objective.text="Kamp hazır • Mesleğini geliştir"
+ var chapter=Progress.chapter(data)
+ objective.text=chapter_text()
+ update_guide()
+ if last_chapter>=0 and chapter>last_chapter:toast.text="Yeni bölüm açıldı!";notice_time=3.
+ last_chapter=chapter
  prompt.text=get_context()
- action.text="İŞLEM..." if working>0 else ("TOPLA" if prompt.text.ends_with("topla") else ("ETKİLEŞİM" if prompt.text=="Yakında kaynak yok" else prompt.text.to_upper()))
+ action.text="İŞLEM..." if working>0 else ("TOPLA" if prompt.text.ends_with("topla") else ("KONUŞ" if prompt.text=="Kabile ile konuş" else ("ETKİLEŞİM" if prompt.text=="Yakında kaynak yok" else prompt.text.to_upper())))
 func show_panel(title:String,mode:String)->void:
  state=mode;move_vector=Vector2.ZERO;move_touch=-1;look_touch=-1;stick.queue_redraw()
  for c in contents.get_children():contents.remove_child(c);c.queue_free()
@@ -318,7 +344,7 @@ func open_bag()->void:
  var grid=GridContainer.new();grid.columns=3;contents.add_child(grid)
  for k in data.items:text_label(grid,"%s  %d"%[NAMES[k],Progress.count(data,k)],18)
  var row=HBoxContainer.new();contents.add_child(row)
- for k in ["berries","meat","fish"]:
+ for k in ["berries","meat","fish","grain"]:
   btn(row,NAMES[k]+" ye",eat.bind(k)).disabled=Progress.count(data,k)==0
  btn(contents,"Kapat",close_panel)
 func eat(k:String)->void:
@@ -326,50 +352,185 @@ func eat(k:String)->void:
  else:message("Eti/balığı pişirmek için önce ateş kur")
  open_bag()
 func open_craft()->void:
+ if working>0:message("Mevcut işin bitmesini bekle");return
  show_panel("ÜRETİM & İŞÇİLİK","craft")
  var grid=GridContainer.new();grid.columns=2;contents.add_child(grid)
  for k in Progress.RECIPES:
   var need:Array[String]=[]
   for r in Progress.RECIPES[k].needs:need.append("%d %s"%[Progress.RECIPES[k].needs[r],NAMES[r]])
-  var b=btn(grid,NAMES[k]+"  |  "+", ".join(need),begin_craft.bind(k));b.disabled=not Progress.can_craft(data,k) or (k in ["fire","shelter"] and data.flags[k])
+  var req=Progress.RECIPES[k];var locked=""
+  if Progress.rank(data,req.skill)<req.get("rank",1):locked=" • Lv %d"%req.rank
+  if Progress.chapter(data)<req.get("chapter",0):locked=" • İleri bölüm"
+  var b=btn(grid,NAMES[k]+locked+"\n"+", ".join(need),begin_craft.bind(k));b.add_theme_font_size_override("font_size",14);b.disabled=not Progress.can_craft(data,k)
  btn(contents,"Balık tut",begin_fish).disabled=Progress.count(data,"rod")==0 or land.river_dist(player.position.x,player.position.z)>7.
  btn(contents,"Kapat",close_panel)
 func begin_craft(k:String)->void:
+ if working>0:return
  if not Progress.can_craft(data,k):return
  if k=="blade":
   knife_hits=0;knife_quality=0;timing=0.;show_panel("TAŞ YONTMA","knap")
-  timing_title=text_label(contents,"Taşın hassas noktasına vur: 0 / 4",20)
+  timing_title=text_label(contents,"3 başarılı vuruş • 0 / 3",20)
   stone_work=StoneWork.new();contents.add_child(stone_work);stone_work.setup(land.scanned_rock if land.scanned_rock!=null else land.rock_mesh())
-  timing_bar=ProgressBar.new();timing_bar.custom_minimum_size=Vector2(520,30);timing_bar.show_percentage=false;contents.add_child(timing_bar)
-  text_label(contents,"İşaretli noktayı öne çevir. %40–65 aralığında vur.",16);var choices=HBoxContainer.new();contents.add_child(choices);btn(choices,"VUR",knap_hit);btn(choices,"Vazgeç",open_craft)
+  timing_bar=ProgressBar.new();timing_bar.custom_minimum_size=Vector2(520,30);timing_bar.show_percentage=false;contents.add_child(timing_bar);timing_fill=styled(Color("c37550"),Color("d1b583"));timing_bar.add_theme_stylebox_override("fill",timing_fill)
+  text_label(contents,"Taşı sürükle veya işareti hizala. Gösterge %25–80 aralığındayken vur.",16);var choices=HBoxContainer.new();contents.add_child(choices);btn(choices,"İŞARETİ HİZALA",align_stone);btn(choices,"VUR",knap_hit);btn(choices,"Vazgeç",open_craft)
   return
+ crafting_job=k;working=3.0 if k in ["fire","shelter","storehouse","garden"] else 1.6
+ close_panel();message(NAMES[k]+" yapılıyor...")
+func finish_production()->void:
+ var k=crafting_job;crafting_job=""
  if Progress.craft(data,k):
-  if k in ["fire","shelter"]:data.flags[k]=true;sync_camp()
-  message(NAMES[k]+" üretildi");open_craft()
+  sync_camp();message(NAMES[k]+" üretildi");save_game(false)
+ else:message("Üretim tamamlanamadı")
+func align_stone()->void:
+ if is_instance_valid(stone_work):stone_work.align_target();timing_title.text="Hedef hizalı • Vur! (%d / 3)"%knife_quality
 func knap_hit()->void:
  if state!="knap":return
  knife_hits+=1
- var success=timing>=.40 and timing<=.65 and (not is_instance_valid(stone_work) or stone_work.aligned())
+ var aligned=is_instance_valid(stone_work) and stone_work.aligned()
+ var timed=timing>=.25 and timing<=.80
+ var success=aligned and timed
  if is_instance_valid(stone_work):stone_work.strike(success)
  if success:knife_quality+=1
- if knife_hits>=4:
-  if knife_quality>=2 and Progress.craft(data,"blade"):message("Taş bıçak hazır! El becerisi +3")
-  else:message("Yontma başarısız • tekrar dene")
+ if knife_quality>=3:
+  if Progress.craft(data,"blade"):message("Taş bıçak hazır!")
   open_craft()
- else:timing_title.text="Vuruş %d / 4  •  İsabet %d  •  %s"%[knife_hits,knife_quality,"İsabet" if success else "Iskaladın"]
+ else:
+  timing_title.text="%d / 3 • %s"%[knife_quality,"İsabet! Yeni işareti hizala." if success else ("Taşı işarete çevir" if not aligned else "Zamanlama: %25–80 arası vur")]
 func begin_fish()->void:
  if Progress.count(data,"rod")==0 or land.river_dist(player.position.x,player.position.z)>7:return
  timing=0.;show_panel("BALIKÇILIK","fish");text_label(contents,"Oltayı doğru zamanda çek",20)
- timing_bar=ProgressBar.new();timing_bar.custom_minimum_size=Vector2(520,30);timing_bar.show_percentage=false;contents.add_child(timing_bar);text_label(contents,"Gösterge %50–80 aralığındayken çek.",18);btn(contents,"ÇEK",fish_hit);btn(contents,"Vazgeç",open_craft)
+ timing_bar=ProgressBar.new();timing_bar.custom_minimum_size=Vector2(520,30);timing_bar.show_percentage=false;contents.add_child(timing_bar);timing_fill=styled(Color("c37550"),Color("d1b583"));timing_bar.add_theme_stylebox_override("fill",timing_fill);text_label(contents,"Gösterge %35–85 aralığındayken çek.",18);btn(contents,"ÇEK",fish_hit);btn(contents,"Vazgeç",open_craft)
 func fish_hit()->void:
- if timing>=.5 and timing<=.8:Progress.gain(data,"fish",1);data.skills.fish+=2;message("Balık yakaladın")
+ if timing>=.35 and timing<=.85:Progress.gain(data,"fish",1);Progress.xp(data,"fish",5);message("Balık yakaladın")
  else:message("Balık kaçtı")
  open_craft()
+func update_guide()->void:
+ var chapter=Progress.chapter(data)
+ var target=land.shelter_node.position
+ var label="Kamp"
+ if chapter==0 and not data.flags.drank and data.flags.axe_made:
+  target=land.surface(land.river_x(player.position.z)-3.,player.position.z);label="Nehir"
+ elif chapter==0 and not data.flags.axe_made:
+  var kind="stone"
+  if data.flags.blade_made and Progress.count(data,"blade")>0:
+   if Progress.count(data,"wood")<2:kind="wood"
+   elif Progress.count(data,"fiber")<2:kind="fiber"
+   else:kind=""
+  elif Progress.count(data,"stone")>=3:kind=""
+  if kind=="":
+   guide.text="ÜRET menüsünü aç";return
+  var best=INF
+  for r in land.resources:
+   if r.kind==kind and r.cooldown<=0:
+    var dist=r.node.position.distance_squared_to(player.position)
+    if dist<best:best=dist;target=r.node.position;label=NAMES[kind]
+ elif chapter==0 and not data.flags.ate:
+  if Progress.count(data,"berries")>0:guide.text="ÇANTA > Meyve ye";return
+  var best=INF
+  for r in land.resources:
+   if r.kind=="berries" and r.cooldown<=0:
+    var dist=r.node.position.distance_squared_to(player.position)
+    if dist<best:best=dist;target=r.node.position;label="Meyve"
+ elif chapter==2:
+  if data.profession=="":guide.text="YAŞAM > Meslek seç";return
+  guide.text="Meslek: %s • %s"%[Progress.ROLES[data.profession],Progress.RANKS[Progress.rank(data,data.profession)-1]];return
+ elif chapter>=5:guide.text="YAŞAM > Çağ özeti";return
+ var diff=target-player.position;diff.y=0.
+ var local=diff.rotated(Vector3.UP,-yaw)
+ var angle=atan2(local.x,-local.z)
+ var arrows=["↑","↗","→","↘","↓","↙","←","↖"]
+ var index=posmod(roundi(angle/(PI/4.)),8)
+ guide.text="%s %s • %d m"%[arrows[index],label,roundi(diff.length())]
+func chapter_text()->String:
+ match Progress.chapter(data):
+  0: return "1/6 • İlk yaşam\n"+("Taş bıçak ve balta üret. " if not data.flags.axe_made else "")+("Nehirden su iç. " if not data.flags.drank else "")+("Çantadan meyve ye." if not data.flags.ate else "")
+  1: return "2/6 • Kamp\nAteş ve barınak kur, barınakta dinlen."
+  2: return "3/6 • Meslek\nYAŞAM menüsünden meslek seç; 3. seviyeye ulaş."
+  3: return "4/6 • Kabile\n2 takas • 3 üye • Ambar • 4 erzak. YAŞAM > KABİLE."
+  4: return "5/6 • Tarım\nÇapa ve tarla yap. Ertesi gün hasat et."
+  5: return "6/6 • Yeni çağ\nYAŞAM menüsünden Taş Devri'ni tamamla."
+  6: return "Taş Devri tamamlandı!\nNeolitik Çağ keşfedildi."
+ return ""
 func open_skills()->void:
  show_panel("YAŞAM & MESLEKLER","skills")
- for k in data.skills:text_label(contents,"%s   •   %d XP"%[{"craft":"Taş ustası","gather":"Toplayıcı","build":"İnşaatçı","hunt":"Avcı","fish":"Balıkçı"}[k],data.skills[k]],20)
- text_label(contents,"Çağ: Taş Devri   |   Nesil: 1",18)
+ text_label(contents,chapter_text(),18)
+ text_label(contents,"Mesleğin: "+Progress.ROLES.get(data.profession,"Henüz seçilmedi"),20)
+ for k in Progress.ROLES:
+  var r=Progress.rank(data,k);var next_xp=Progress.THRESHOLDS[r] if r<5 else Progress.THRESHOLDS[4]
+  var row=HBoxContainer.new();contents.add_child(row)
+  text_label(row,"%s • Lv %d %s • %d/%d XP"%[Progress.ROLES[k],r,Progress.RANKS[r-1],data.skills[k],next_xp],16).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  if data.profession=="":btn(row,"Seç",choose_role.bind(k))
+ text_label(contents,"Seçili meslekte +%50 XP. Taş ustası: bıçak/balta; avcı: mızrakla av; balıkçı: nehirde olta; inşaatçı: barınak/ambar; toplayıcı: kaynaklar.",14).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ btn(contents,"KABİLE VE YERLEŞİM",open_tribe)
+ if Progress.chapter(data)==5:btn(contents,"ÇAĞI TAMAMLA",complete_era)
+ if data.flags.complete:btn(contents,"Çağ sonu özeti",show_ending)
  btn(contents,"Kapat",close_panel)
+func choose_role(k:String)->void:
+ if Progress.choose(data,k):message(Progress.ROLES[k]+" seçildi");save_game(false)
+ open_skills()
+func near_villager()->bool:
+ for n in people:
+  if n.position.distance_squared_to(player.position)<6.25:return true
+ return false
+func at_camp()->bool:return player.position.distance_to(land.shelter_node.position)<12. or near_villager()
+func open_tribe()->void:
+ show_panel("KABİLE VE YERLEŞİM","tribe")
+ text_label(contents,"Üye: %d/4   Güven: %d   Takas: %d   Erzak: %d/4"%[data.tribe.members,data.tribe.trust,data.trade_count,data.tribe.stock],18)
+ var nearby=at_camp()
+ if not nearby:text_label(contents,"Takas ve yerleşim için başlangıç kampına dön (barınak çevresi).",16)
+ var trades=GridContainer.new();trades.columns=2;contents.add_child(trades)
+ for i in Progress.TRADES.size():
+  var t=Progress.TRADES[i];btn(trades,"%d %s → %d %s"%[t.amount,NAMES[t.give],t.quantity,NAMES[t.get]],tribe_trade.bind(i)).disabled=not nearby or Progress.count(data,t.give)<t.amount
+ btn(contents,"Üye davet et • 2 meyve + güven",tribe_recruit).disabled=not nearby or not data.flags.shelter or data.tribe.members>=4 or data.tribe.trust<data.tribe.members or Progress.count(data,"berries")<2
+ text_label(contents,"Günlük iş: "+NAMES.get(data.tribe.worker,"Atanmadı"),16)
+ var jobs=HBoxContainer.new();contents.add_child(jobs)
+ for k in ["wood","stone","fiber","berries"]:btn(jobs,NAMES[k],tribe_assign.bind(k)).disabled=not nearby or data.tribe.members<2
+ var stock=HBoxContainer.new();contents.add_child(stock)
+ for k in ["berries","fish","meat","grain"]:btn(stock,NAMES[k]+" depola",tribe_deposit.bind(k)).disabled=not nearby or not data.flags.storehouse or Progress.count(data,k)<1
+ btn(contents,"Sabaha kadar uyu",sleep_day).disabled=not nearby or not data.flags.shelter
+ if data.flags.garden:btn(contents,"Hasat et • 4 tahıl",tribe_harvest).disabled=not nearby or data.day<=data.tribe.planted_day
+ btn(contents,"Geri",open_skills);btn(contents,"Kapat",close_panel)
+func tribe_trade(i:int)->void:
+ if at_camp() and Progress.trade(data,i):message("Takas tamamlandı");save_game(false)
+ open_tribe()
+func tribe_recruit()->void:
+ if at_camp() and Progress.recruit(data):message("Kabileye yeni üye katıldı");save_game(false)
+ open_tribe()
+func tribe_assign(k:String)->void:
+ if at_camp() and Progress.assign(data,k):save_game(false)
+ open_tribe()
+func tribe_deposit(k:String)->void:
+ if at_camp() and Progress.deposit(data,k):save_game(false)
+ open_tribe()
+func sleep_day()->void:
+ if at_camp() and data.flags.shelter:
+  Progress.advance(data,24.-data.hour+8.);data.energy=100.;data.hunger=maxf(10.,data.hunger-12.);data.thirst=maxf(10.,data.thirst-12.);data.flags.rested=true;save_game(false);message("Yeni gün • Kabile üretimi tamamlandı")
+ open_tribe()
+func tribe_harvest()->void:
+ if at_camp() and Progress.harvest(data):message("İlk hasat! +4 tahıl");save_game(false)
+ open_tribe()
+func complete_era()->void:
+ if Progress.finish_era(data):save_game(false);show_ending()
+func show_ending()->void:
+ show_panel("TAŞ DEVRİ TAMAMLANDI","ending")
+ text_label(contents,"Bir avuç taşla başladın. Artık bir yerleşimin, mesleğin ve ilk hasadın var.",22).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ text_label(contents,"Gün %d • %s • %d kabile üyesi • %d takas"%[data.day,Progress.ROLES.get(data.profession,""),data.tribe.members,data.trade_count],18)
+ text_label(contents,"Neolitik Çağ keşfedildi. Sonraki çağ henüz geliştirilmedi.",18)
+ btn(contents,"Yerleşimde yaşamaya devam et",close_panel)
+func build_settlement_visuals()->void:
+ for key in ["storehouse","garden"]:
+  var site=Node3D.new();land.add_child(site);site.position=land.surface(-13 if key=="storehouse" else -16,7);settlement_nodes[key]=site
+  if key=="storehouse":
+   for i in 4:
+    var b=BoxMesh.new();b.size=Vector3(.65,.55,.65);land.mesh_obj(b,Vector3((i%2)*.8,.28,(i/2)*.7),Color("826039"),site)
+   for x in [-.3,1.1]:land.branch(site,Vector3(x,0,-.4),Vector3(x,1.5,-.4),.07,Color("75513a"))
+   var roof=BoxMesh.new();roof.size=Vector3(2,.15,1.8);land.mesh_obj(roof,Vector3(.4,1.5,.3),Color("967d50"),site)
+  else:
+   var soil=BoxMesh.new();soil.size=Vector3(3,.1,3);land.mesh_obj(soil,Vector3(0,.04,0),Color("684a31"),site)
+   for i in 4:
+    for j in 4:
+     land.mesh_obj(land.cylinder(.02,.035,.4,5),Vector3(i*.65-.95,.23,j*.65-.95),Color("b6a04e"),site)
+  site.hide()
 func save_game(notify:=true)->void:
  data.pos=[player.position.x,player.position.y,player.position.z]
  var ok=Progress.save(data)

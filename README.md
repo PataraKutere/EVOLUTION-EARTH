@@ -1,4 +1,4 @@
-# Evolution Earth — Stone Age 0.4.0
+# Evolution Earth — Stone Age 0.5.0
 Independent original Godot 4 native Android single-player game. Landscape format, offline.
 Explore a handcrafted procedural valley, gather stone, wood, fibre and food, shape stone with a timing mechanic, craft tools and construct a camp. Survival needs, day/night, weather fog changes, simple villagers and wildlife, fishing, hunting, and skill XP are implemented. Save and resume locally.
 
@@ -23,3 +23,6 @@ Anatomical 1.78m humanoid, 20-bone reduced MakeHuman skeleton, original four ani
 
 ## 0.4.0
 CC0 pine and grass models with simplified mesh LOD; textured broadleaf cards; spatial 24m MultiMesh cells, near/far switching and resource culling, indexed tree collisions, reduced NPC meshes and throttled animation. New shoulder camera, compact HUD, river shading, simpler terrain fragment work, actual rigid-body stone fragments and angle-based knapping. FPS improvement must be measured on the phone; 120 FPS remains a selectable cap.
+
+## 0.5.0 — playable Stone Age campaign
+Six linked milestones: first tools, food and water; camp and rest; choose one of five professions and reach rank 3; trade twice, recruit three tribe members, build storage and deposit four foods; craft a hoe and field and harvest on the next day; unlock a persistent ending. The Neolithic era is a future installment, not yet playable. Use YAŞAM for profession details and tribe actions, return to camp for trade/settlement. Camera +/- controls and desktop wheel adjust 2.2–8 m. Knapping has three successful strikes, visible aligned marker, accessible alignment button, wider timing window and retryable misses. Other crafting now uses a timed visible player work animation; only stone work has physical chips. No multiplayer, monetization or paid services added. Existing version-1 saves migrate to version 2; Android debug signing may still prevent in-place upgrades. The six-stage campaign is an implementation milestone within the overall 12-stage roadmap, not a claim of a production-length finished game.
